@@ -14,7 +14,7 @@
 | 明确说 v5、5.6、旧版、老项目；页面已引 `iclient-maplibregl-es6.min.js` 或 `iclient-maplibregl.js` 普通脚本并使用 `window.maplibregl`；要求不能改现有非 module 页面 | v5 |
 | 页面必须继续用普通 `<script>` 且无法改成 module，但核心要用 v6 | v6 组合③（ESM 桥接） |
 | 需要原生 EPSG:4326 等经纬度显示（`CRS.EPSG4326`）或 3857/4326 之外的自定义投影（maplibre-gl-enhance） | **仍默认 v6**：import map 改映到 enhance v6 mjs（见第 6 节）；v5 仅在用户明确要求时使用 |
-| 使用 `L7Layer`（L7 3D 弧线/飞线/热力图等） | **仍默认 v6**：核心固定映 enhance v6 mjs + render 桥接（见第 5 节 L7 小节），L7 用 enhance 与坐标系无关 |
+| 使用 `L7Layer`（L7 3D 弧线/飞线/热力图等） | **仍默认 v6**：核心固定映 enhance v6 mjs + `setL7Render(L7)` 注入（见第 5 节 L7 小节），L7 用 enhance 与坐标系无关 |
 | npm 项目且 `maplibre-gl@5` 锁版本 | v5；`maplibre-gl@6` 或新装 | v6 |
 
 信号冲突或无法判断时，按 [fallback-questions.md](../prompts/fallback-questions.md) 场景 10 补问，不要自行假设。
@@ -30,7 +30,7 @@
 | 核心 API | 全局 `maplibregl.Map` / `new maplibregl.Popup()` | `import * as maplibregl from 'maplibre-gl'` 后 `maplibregl.Map`（**禁止默认导入**，v6 无 default） |
 | `window.maplibregl` | 存在 | 不存在（组合③桥接除外） |
 | 多坐标系 enhance | maplibre-gl-enhance 5.9.0-2（普通 script，可用） | maplibre-gl-enhance 6.14.0 ESM fork，**import map 直接映 `maplibre-gl` 到 enhance.mjs**（类型已就位；mjs/css/worker 已部署 200，.mjs 暂缺 Content-Type 待服务端配置） |
-| L7 渲染库（用 L7Layer 时必加载，iClient 不内置） | `maplibregl-l7-render/0.0.4/maplibregl-l7-render.js` 普通 script，注册全局 `L7`，顺序在 enhance 之后、iClient 之前（L7 核心固定用 enhance） | `maplibregl-l7-render/1.0.0/maplibregl-l7-render.mjs`（ESM，CDN 按约定待发布）；import map 加一条 render 裸名映射、**`maplibre-gl` 改映 enhance 6.14.0 mjs**，业务 module 再做 `window.L7 = L7Render` 两行桥接（iClient mjs 用懒 Proxy 读 window.L7，非静态 module external），详见 [modules/mapping/l7-layer.md](../modules/mapping/l7-layer.md) |
+| L7 渲染库（用 L7Layer 时必加载，iClient 不内置） | `maplibregl-l7-render/0.0.4/maplibregl-l7-render.js` 普通 script，注册全局 `L7`，顺序在 enhance 之后、iClient 之前（L7 核心固定用 enhance） | `maplibregl-l7-render/1.0.0/maplibregl-l7-render.mjs`（ESM，CDN 按约定待发布）；import map 加 render 裸名映射、**`maplibre-gl` 改映 enhance 6.14.0 mjs**，业务 module `import * as L7 from 'maplibregl-l7-render'` 并从 iClient 具名导入 `setL7Render` 后调用 `setL7Render(L7)`（禁止 `window.L7`），详见 [modules/mapping/l7-layer.md](../modules/mapping/l7-layer.md) |
 | worker | UMD 按脚本地址自动定位 | CDN/同目录自托管在 http(s) 下自动；打包后按工具链可能要 `setWorkerUrl()` |
 | 打开方式 | http(s) 或 file:// 均可 | **必须 http(s)**，file:// 下模块 worker 被拦 |
 | iClient 业务 API（类名、方法、参数、返回结构） | —— | **两版完全一致**，差异只在加载方式与导入写法 |
@@ -77,7 +77,7 @@ initMap(url, opts);
 **可选可视化库（L7）**：使用 `L7Layer`（3D 弧线/飞线/L7 热力图等）时，iClient 两种产物都不内置 L7，必须按版本额外加载 maplibregl-l7-render（地址以 param-defaults.json `cdns.*.l7Render` 为准）。**L7 页面核心固定用 enhance**——fork 版 render 每帧调 `map.getCRS()`，普通核心没有该方法，这与底图坐标系无关，是第 6 节三分法的固定例外：
 
 - v5：enhance 5.9.0-2 script → 0.0.4 render 普通 script（注册全局 `L7`，运行时读全局）→ iClient script，顺序固定。
-- v6（12.2.0 起构建的 iClient mjs）：iClient mjs **不静态 import** render——`./L7/l7-render` 是懒读 `globalThis.L7` 的 var external Proxy，真正 `new L7Layer` 时才穿透。页面三步：① import map 把 `maplibre-gl` 映到 **enhance 6.14.0 mjs**（替换核心映射，不是新增），并加 `"maplibregl-l7-render": ".../1.0.0/maplibregl-l7-render.mjs"`；② 业务 module 中 `import * as L7Render from 'maplibregl-l7-render';` 后 `window.L7 = L7Render;`（import 提升先求值，赋值早于 map load 业务代码）；③ 照常具名导入 `L7Layer`。不使用 L7 的页面零配置：import map 只映核心、不请求 render。完整写法见 [modules/mapping/l7-layer.md](../modules/mapping/l7-layer.md)。
+- v6（12.2.0 起构建的 iClient mjs）：iClient 导出 `setL7Render(renderModule)` 显式接收 render 命名空间，**不再使用 `window.L7` 全局/懒 Proxy**。页面三步：① import map 把 `maplibre-gl` 映到 **enhance 6.14.0 mjs**（替换核心映射，不是新增），并加 `"maplibregl-l7-render": ".../1.0.0/maplibregl-l7-render.mjs"`（独立页面可再加 `"iclient-maplibregl"` 指向 iClient mjs 以支持裸名导入）；② 业务 module 中 `import * as L7 from 'maplibregl-l7-render'; import { setL7Render, L7Layer } from 'iclient-maplibregl'; setL7Render(L7);`（须在 `new L7Layer` 之前）；③ 在 `map.on('load')` 内 `map.addLayer(new L7Layer(...))`。不使用 L7 的页面零配置：import map 只映核心、不请求 render。完整写法见 [modules/mapping/l7-layer.md](../modules/mapping/l7-layer.md)。
 
 npm + 打包器：核心单独安装（peerDependency），`import * as maplibregl from 'maplibre-gl'` + `import { ... } from '@supermapgis/iclient-maplibregl'`；webpack4 需用户项目侧 alias/babel/worker 配置（见 `maplibre-v6-upgrade-summary.md` 第四节，技能不主动展开，除非用户明确在用 webpack4）。
 
@@ -120,7 +120,7 @@ npm + 打包器：核心单独安装（peerDependency），`import * as maplibre
 - file:// 双击打开 → module worker 被拦；改用 http(s) 静态服务。
 - v6 worker 独立文件：映到 CDN 或核心/worker 同目录自托管时 http(s) 下无需手动设置；单独挪动 worker 或打包后探测失效时，在创建 Map 前 `maplibregl.setWorkerUrl(new URL('maplibre-gl-worker.mjs', location.href).href)`。
 - CSP：`worker-src 'self' blob:`、`img-src data: blob: 'self'`。
-- 用 `L7Layer` 时 v6 报 `Failed to resolve module specifier "maplibregl-l7-render"`：业务 module import 了 render 但 import map 缺该裸名（iClient mjs 本身不静态依赖它，见第 5 节）；报 `L7.LineLayer is not a constructor`：缺 `window.L7 = L7Render` 桥接；报 `map.getCRS is not a function`：核心仍映普通核心，需改映 enhance 6.14.0 mjs。v5 报 `L7.LineLayer is not a constructor`：0.0.4 普通 script 缺失或顺序不对。详见 [modules/mapping/l7-layer.md](../modules/mapping/l7-layer.md) 与 [error-handling.md](error-handling.md) 第 7 节。
+- 用 `L7Layer` 时 v6 报 `Failed to resolve module specifier "maplibregl-l7-render"`：业务 module import 了 render 但 import map 缺该裸名（iClient mjs 不静态依赖它，见第 5 节）；报 `L7.LineLayer is not a constructor`：未调用 `setL7Render(L7)`；报 `map.getCRS is not a function`：核心仍映普通核心，需改映 enhance 6.14.0 mjs。v5 报 `L7.LineLayer is not a constructor`：0.0.4 普通 script 缺失或顺序不对。详见 [modules/mapping/l7-layer.md](../modules/mapping/l7-layer.md) 与 [error-handling.md](error-handling.md) 第 7 节。
 - v6 行为回归（如用户代码涉及再提示）：事件判断用 `type` 而非 `instanceof`；`styleimagemissing` 回调内不能再 `addImage`，改用 `setMissingStyleImageResolver`。
 
 ## 8. 元数据检索路由

@@ -68,7 +68,7 @@ v6（默认）：
 * [查询 REST Data 并加载 FGB](./prompts/few-shot-examples/rest-data-fgb.md)
 * [加载 WMTS 栅格瓦片](./prompts/few-shot-examples/load-wmts.md)
 * [加载 WMS 栅格图层](./prompts/few-shot-examples/load-wms.md)
-* [L7 3D 弧线/飞线](./prompts/few-shot-examples/l7-arc3d.md)
+* [L7 3D 弧线/飞线](./modules/mapping/l7-layer.md)
 
 v5（用户明确要求时）：
 
@@ -110,7 +110,7 @@ v5（用户明确要求时）：
 **L7 可视化（L7Layer）的可选依赖**：iClient 两种产物都不内置 L7。凡是 L7 场景（`L7Layer`、3D 弧线 `arc3d`/飞线/大圆弧 `greatcircle`、L7 热力图、3D 柱图等，见 [l7-layer.md](modules/mapping/l7-layer.md)），必须按版本额外加载 maplibregl-l7-render（地址是 param-defaults.json `cdns.*.l7Render`）：
 
 - v5：顺序固定为 **maplibre-gl-enhance 5.9.0-2**（L7 场景核心固定用 enhance，不用普通 5.6.0）→ `maplibregl-l7-render/0.0.4/maplibregl-l7-render.js` 普通 script（注册全局 `L7`）→ iClient script。
-- v6（12.2.0 起的 iClient mjs）：iClient mjs **不静态 import** render——`./L7/l7-render` 是懒读 `window.L7` 的 var external Proxy。三步：① import map 把 `maplibre-gl` 映到 **enhance 6.14.0 mjs**（替换核心映射），并加 `maplibregl-l7-render` → `1.0.0/maplibregl-l7-render.mjs`；② 业务单个 module 内加 `import * as L7Render from 'maplibregl-l7-render'; window.L7 = L7Render;`；③ 照常具名导入 `L7Layer`。不使用 L7 的页面零配置（只映核心、不请求 render）。1.0.0 mjs CDN 待发布，未就位时注明可换自托管同目录 mjs，不降级 v5。
+- v6（12.2.0 起的 iClient mjs）：iClient 导出 `setL7Render(renderModule)` 用于显式注入 render 命名空间，**不再使用 `window.L7` 全局/懒 Proxy**。三步：① import map 把 `maplibre-gl` 映到 **enhance 6.14.0 mjs**（替换核心映射），加 `maplibregl-l7-render` → `1.0.0/maplibregl-l7-render.mjs`，独立页面可再加 `iclient-maplibregl` → iClient mjs 以支持裸名导入；② 业务单个 module 内 `import * as L7 from 'maplibregl-l7-render'; import { setL7Render, L7Layer } from 'iclient-maplibregl'; setL7Render(L7);`；③ 在 `map.on('load')` 内 `new L7Layer(...)` 并 `map.addLayer(layer)`。不使用 L7 的页面零配置（只映核心、不请求 render）。1.0.0 mjs CDN 待发布，未就位时注明可换自托管同目录 mjs，不降级 v5。
 - **L7 场景无条件用 enhance**（v5/v6 都是）：fork 版 render 每帧调 `map.getCRS()`，普通核心没有该方法，运行时报 `getCRS is not a function`、场景出不了图；与底图是否 3857 无关，是 enhance 三分法的固定例外（仓库 67 个 l7 示例均为 `include="L7,maplibre-gl-enhance"`）。
 
 不要混用 MapboxGL 资源包、`mapboxgl` 命名空间或 Mapbox 专属 API。仅当已核实的功能确实需要时才加载 enhance 资源（**原生 EPSG:4326 显示（`CRS.EPSG4326`）或 3857/4326 之外的自定义投影**；4326 服务接受动态投影到 3857 出图时不需要；**使用 `L7Layer` 时无条件需要**，与坐标系无关）。v5 用 enhance 5.9.0-2 普通脚本；**v6 默认仍生成 v6**：import map 把裸名 `maplibre-gl` 映到 enhance 6.14.0 mjs（核心超集 fork，含 CRS），不因此降级 v5（写法见 [coordinate-system.md](rules/coordinate-system.md)）。不要让用户使用 `dist/maplibregl/include-maplibregl.js`，该脚本仅用于官方示例页。
@@ -131,7 +131,7 @@ v5（用户明确要求时）：
 
 * 默认提供独立 HTML、默认按 v6 生成；仅在用户要求时提供代码片段或 v5。
 * **默认 v6 输出前自检（任一不满足即为错误）**：不出现 `iclient-maplibregl-es6.min.js`/`iclient-maplibregl.js` 普通 script（组合③桥接除外）；有 `<script type="importmap">` 且在 module 脚本之前；业务代码无 `maplibregl.supermap.` 前缀、业务类全部在 mjs 的 `import { ... }` 列表中；核心为 `import * as maplibregl`。
-* 含 `L7Layer` 的页面：v5 script 顺序固定为 enhance 5.9.0-2（不是普通核心）→ `maplibregl-l7-render/0.0.4/maplibregl-l7-render.js` → iClient；v6 import map 必须把 `maplibre-gl` 映到 enhance 6.14.0 mjs 且含裸名 `maplibregl-l7-render` → 1.0.0 render mjs，业务单个 module 内含 `import * as L7Render ...; window.L7 = L7Render` 桥接与 `L7Layer` 具名导入。两版都禁止用 `include-maplibregl.js` 的 `include="L7"`。
+* 含 `L7Layer` 的页面：v5 script 顺序固定为 enhance 5.9.0-2（不是普通核心）→ `maplibregl-l7-render/0.0.4/maplibregl-l7-render.js` → iClient；v6 import map 必须把 `maplibre-gl` 映到 enhance 6.14.0 mjs 且含裸名 `maplibregl-l7-render` → 1.0.0 render mjs，业务单个 module 内必须 `import * as L7 from 'maplibregl-l7-render'; import { setL7Render, L7Layer } from 'iclient-maplibregl'; setL7Render(L7);`（禁止 `window.L7 = ...`）。两版都禁止用 `include-maplibregl.js` 的 `include="L7"`。
 * HTML 中引用的脚本、样式表、样式和 DOM 元素都必须存在；v6 页面与 iClient 内部裸名指向同一核心 URL（单例）。
 * 使用正确的导入方式：v6 核心 `import * as`、iClient 具名导入；v5 使用 `maplibregl` 全局与 `maplibregl.supermap.*`。
 * 安全时使用具体默认值；用户专属的 URL、数据集名称和凭据必须明确标出。

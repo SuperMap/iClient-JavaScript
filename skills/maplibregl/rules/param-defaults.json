@@ -112,9 +112,9 @@
         "bareSpecifier": "maplibregl-l7-render",
         "mjs": "https://iclient.supermap.io/web/libs/maplibregl-l7-render/1.0.0/maplibregl-l7-render.mjs",
         "requiresEnhance": true,
-        "requiredWhen": "使用 L7Layer（L7 可视化，如 3D 弧线 arc3d、飞线、L7 热力/柱图等）时必须提供；L7 页面核心固定映到 enhance（与底图坐标系无关，render 每帧调 map.getCRS()，普通核心会报 getCRS is not a function）。iClient mjs 不静态 import 该裸名：./L7/l7-render 是懒读 globalThis.L7 的 var external Proxy，new L7Layer 时才穿透",
-        "wiring": "三步：① import map 的 imports 中把 \"maplibre-gl\" 映到 cdns.v6.enhance.mjs（替换核心映射，render mjs 内部也裸名 import maplibre-gl，三方共享同一含 CRS 的实例），并加 \"maplibregl-l7-render\": 该 mjs；② 业务 module 中 import * as L7Render from 'maplibregl-l7-render' 后 window.L7 = L7Render（import 提升先求值，赋值早于 map load 业务代码）；③ 照常 import { L7Layer } from iclient mjs。不使用 L7 的页面零配置：import map 只映核心、不请求 render",
-        "missingMappingError": "业务 module 自己 import 该裸名，import map 缺映射时页面加载即报 Failed to resolve module specifier \"maplibregl-l7-render\"；缺 window.L7 桥接时报 L7.LineLayer is not a constructor；核心映普通核心时报 map.getCRS is not a function",
+        "requiredWhen": "使用 L7Layer（L7 可视化，如 3D 弧线 arc3d、飞线、L7 热力/柱图等）时必须提供；L7 页面核心固定映到 enhance（与底图坐标系无关，render 每帧调 map.getCRS()，普通核心会报 getCRS is not a function）。iClient mjs 通过 setL7Render(renderModule) 接收业务脚本注入的 render 命名空间，不再使用 window.L7/globalThis.L7",
+        "wiring": "三步：① import map 的 imports 中把 \"maplibre-gl\" 映到 cdns.v6.enhance.mjs（替换核心映射，render mjs 内部也裸名 import maplibre-gl，三方共享同一含 CRS 的实例），并加 \"maplibregl-l7-render\": 该 mjs；独立页面可再加 \"iclient-maplibregl\" 指向 iClient mjs 以支持裸名导入；② 业务 module 中 import * as L7 from 'maplibregl-l7-render'，并从 iClient 具名导入 setL7Render、L7Layer 后调用 setL7Render(L7)（须在 new L7Layer 之前，禁止 window.L7 = ...）；③ 在 map.on('load') 内 new L7Layer(...) 并 map.addLayer(layer)。不使用 L7 的页面零配置：import map 只映核心、不请求 render",
+        "missingMappingError": "业务 module 自己 import 该裸名，import map 缺映射时页面加载即报 Failed to resolve module specifier \"maplibregl-l7-render\"；未调用 setL7Render(L7) 时报 L7.LineLayer is not a constructor；核心映普通核心时报 map.getCRS is not a function",
         "note": "1.0.0 mjs CDN 地址按版本目录约定，发布时核实（2026-11-25 核实仍为 404）；未就位时换自托管同目录 mjs，不因此降级 v5。发布前还需完成 v6 适配：20261015 版 fork（= CDN 0.0.4 同源）曾读 map.transform.height/width（v6 已无 map.transform）；20261124 版本地 mjs 实测在普通核心下相机回调抛 map.getCRS is not a function，映到 enhance v6 mjs 即提供该方法。参考 modules/mapping/l7-layer.md"
       },
       "enhance": {

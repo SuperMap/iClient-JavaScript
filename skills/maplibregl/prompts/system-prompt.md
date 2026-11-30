@@ -77,25 +77,26 @@
 **可选依赖 maplibregl-l7-render（仅 L7 场景）**：iClient 两种产物都不内置 L7；凡使用 `L7Layer`（3D 弧线 `arc3d`/飞线/`greatcircle`、L7 热力图等），必须按版本提供（地址只取 param-defaults.json 的 `cdns.*.l7Render`，详见 `modules/mapping/l7-layer.md`）。**L7 页面核心固定用 enhance**——fork 版 render 每帧调 `map.getCRS()`，普通核心无此方法（运行时报 `getCRS is not a function`，场景不出图），与底图坐标系无关：
 
 - v5：三个普通 script 顺序固定——maplibre-gl-**enhance** 5.9.0-2 → `https://iclient.supermap.io/web/libs/maplibregl-l7-render/0.0.4/maplibregl-l7-render.js` → iClient（运行时读全局 `L7`）。
-- v6（12.2.0 起的 iClient mjs）：iClient mjs **不静态 import** render，`./L7/l7-render` 是懒读 `window.L7` 的 var external Proxy；import map 两条映射（核心映到 **enhance 6.14.0 mjs**，不是普通核心），业务仍是**单个** module，加两行桥接后再具名导入：
+- v6（12.2.0 起的 iClient mjs）：iClient 导出 `setL7Render(renderModule)` 用于显式注入 L7 render 命名空间，**不再使用 `window.L7` 全局/懒 Proxy**；import map 三条映射（核心映到 **enhance 6.14.0 mjs**，不是普通核心），业务仍是**单个** module：
 
 ```html
 <link rel="stylesheet" href="https://iclient.supermap.io/web/libs/maplibre-gl-js-enhance/6.14.0/maplibre-gl-enhance.css">
 <script type="importmap">
 { "imports": {
   "maplibre-gl": "https://iclient.supermap.io/web/libs/maplibre-gl-js-enhance/6.14.0/maplibre-gl-enhance.mjs",
-  "maplibregl-l7-render": "https://iclient.supermap.io/web/libs/maplibregl-l7-render/1.0.0/maplibregl-l7-render.mjs"
+  "maplibregl-l7-render": "https://iclient.supermap.io/web/libs/maplibregl-l7-render/1.0.0/maplibregl-l7-render.mjs",
+  "iclient-maplibregl": "https://iclient.supermap.io/dist/maplibregl/iclient-maplibregl.mjs"
 } }
 </script>
 <script type="module">
-  import * as L7Render from 'maplibregl-l7-render';
-  import { L7Layer } from 'https://iclient.supermap.io/dist/maplibregl/iclient-maplibregl.mjs';
-  window.L7 = L7Render; // iClient mjs 的 render 是懒读 window.L7 的 Proxy，new L7Layer 时才穿透
+  import * as L7 from 'maplibregl-l7-render';
+  import { setL7Render, L7Layer } from 'iclient-maplibregl';
+  setL7Render(L7); // 必须在 new L7Layer 之前；npm 项目同样用裸名 iclient-maplibregl
   // 业务代码……
 </script>
 ```
 
-不使用 L7 的页面零配置：import map 只映核心、不请求 render。缺 render 映射时报 `Failed to resolve module specifier "maplibregl-l7-render"`；缺 `window.L7` 桥接报 `L7.LineLayer is not a constructor`；核心没映 enhance 报 `map.getCRS is not a function`。1.0.0 mjs CDN 待发布；生成时若仍 404，回复中注明可换自托管同目录 mjs，不因此降级 v5。
+不使用 L7 的页面零配置：import map 只映核心、不请求 render。缺 render 映射时报 `Failed to resolve module specifier "maplibregl-l7-render"`；未调用 `setL7Render(L7)` 报 `L7.LineLayer is not a constructor`；核心没映 enhance 报 `map.getCRS is not a function`。1.0.0 mjs CDN 待发布；生成时若仍 404，回复中注明可换自托管同目录 mjs，不因此降级 v5。
 
 ## 关键规则
 
