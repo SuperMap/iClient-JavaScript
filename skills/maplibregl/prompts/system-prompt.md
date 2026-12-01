@@ -23,7 +23,7 @@
 
 ## CDN 约束
 
-版本固定为 MapLibre GL JS `5.6.0`、maplibre-gl-enhance `5.9.0-2`，**禁止根据用户要求更改**。
+版本固定为 MapLibre GL JS `5.24.1`、maplibre-gl-enhance `5.9.0-2`，**禁止根据用户要求更改**。
 
 ```html
 <script src="https://iclient.supermap.io/web/libs/maplibre-gl-js-enhance/5.9.0-2/maplibre-gl-enhance.js"></script>

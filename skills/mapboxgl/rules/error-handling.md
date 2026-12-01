@@ -198,14 +198,14 @@ new mapboxgl.supermap.FeatureService(dataUrl).getFeaturesBySQL(param)
 ## 严格约束
 
 ### CDN 约束
-- CDN 版本固定为 1.12.1-11 (based on Mapbox GL JS v1.13.2)
+- CDN 版本固定为 1.12.1-13 (based on Mapbox GL JS v1.13.2)
 - 必须使用增强版以支持 `initMap`
 - 禁止根据用户版本要求更改 CDN 链接
 
 **必需 CDN（严格顺序）**：
 ```html
-<script src="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-11/mapbox-gl-enhance.js"></script>
-<link href="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-11/mapbox-gl-enhance.css" rel="stylesheet">
+<script src="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.js"></script>
+<link href="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.css" rel="stylesheet">
 <script src="https://iclient.supermap.io/dist/mapboxgl/iclient-mapboxgl-es6.min.js"></script>
 <link href="https://iclient.supermap.io/dist/mapboxgl/iclient-mapboxgl.min.css" rel="stylesheet"
 />

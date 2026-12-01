@@ -30,10 +30,10 @@
     "defaultBufferColor": "#00ff00"
   },
   "cdns": {
-    "version": "1.12.1-11",
+    "version": "1.12.1-13",
     "enhance": {
-      "js": "https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-11/mapbox-gl-enhance.js",
-      "css": "https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-11/mapbox-gl-enhance.css"
+      "js": "https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.js",
+      "css": "https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.css"
     },
     "iclient": {
       "js": "https://iclient.supermap.io/dist/mapboxgl/iclient-mapboxgl-es6.min.js",
