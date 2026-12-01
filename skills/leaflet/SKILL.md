@@ -1,6 +1,6 @@
 ---
-name: supermap-iclient-leaflet-skills
-description: 生成 SuperMap iClient for Leaflet 代码片段和完整 HTML 示例，覆盖地图加载、图层管理、数据查询、空间分析、Leaflet API 用法等场景，以及 iServer REST 服务、GeoJSON、WMTS/WMS、矢量瓦片等数据源接入。
+name: 超图云GIS网络客户端（SuperMap iClient for Leaflet）二次开发助手
+description: 超图云GIS网络客户端（SuperMap iClient JavaScript for Leaflet）二次开发助手，集成 12 类 SuperMap iClient JavaScript for Leaflet 提供的 GIS 开发技能：iServer、iPortal、Online、iManager、Elasticsearch、可视化、动态标绘、客户端分析、控件、组件、OGC、互联网地图。支持自然语言转换为 SQLite 检索命令执行。运行环境：Node.js 22.5.0+。
 ---
 
 # SuperMap iClient for Leaflet Skills
@@ -71,7 +71,7 @@ skills/leaflet/
   ↓
 检索 iClient API（scripts/query-api.mjs）
   ↓
-检索对应 modules/，检查坐标系和 URL 规则
+检索对应 modules/ 与 examples/leaflet/，检查坐标系、URL 和参数默认值
   ↓
 参数缺失 → 按 prompts/fallback-questions.md 补问
   ↓

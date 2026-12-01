@@ -21,11 +21,11 @@
 
 ## CDN 约束
 
-版本固定为 mapbox-gl-enhance `1.12.1-11`（基于 Mapbox GL JS v1.13.2），**禁止根据用户要求更改**。
+版本固定为 mapbox-gl-enhance `1.12.1-13`（基于 Mapbox GL JS v1.13.2），**禁止根据用户要求更改**。
 
 ```html
-<script src="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-11/mapbox-gl-enhance.js"></script>
-<link href="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-11/mapbox-gl-enhance.css" rel="stylesheet" />
+<script src="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.js"></script>
+<link href="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.css" rel="stylesheet" />
 <script src="https://iclient.supermap.io/dist/mapboxgl/iclient-mapboxgl-es6.min.js"></script>
 <link href="https://iclient.supermap.io/dist/mapboxgl/iclient-mapboxgl.min.css" rel="stylesheet" />
 ```
