@@ -219,8 +219,9 @@ describe('LayerRefreshManager', () => {
   });
 
   describe('_refresh', () => {
-    it('should dispatch every refresh kind to the matching handler', () => {
+    it('should resolve bounds once and dispatch every kind with the same target', async () => {
       const instance = createManager();
+      const getRefreshBounds = spyOn(instance, '_getRefreshBounds').and.resolveTo([1, 2, 3, 4]);
       const handlers = {
         _refreshL7Tiles: spyOn(instance, '_refreshL7Tiles'),
         _repaintMapboxRasterTilesSource: spyOn(instance, '_repaintMapboxRasterTilesSource'),
@@ -238,20 +239,21 @@ describe('LayerRefreshManager', () => {
         [REFRESH_KIND.L7_GEOJSON, '_refreshL7GeoJSON'],
         [REFRESH_KIND.MAPBOX_GEOJSON, '_refreshMapboxGeoJSON']
       ];
-      cases.forEach(([kind, handler]) => {
+      for (const [kind, handler] of cases) {
         const target = { kind, sourceId: 's1', layerId: 'l1' };
-        instance._refresh(target);
-        const expectedArgs = handler.startsWith('_repaint') ? [map, 's1'] : [target];
+        await instance._refresh(target);
+        const expectedArgs = handler.startsWith('_repaint') ? [map, target] : [target];
         expect(handlers[handler]).toHaveBeenCalledWith(...expectedArgs);
-      });
-      expect(handlers._refreshL7Tiles.calls.count()).toBe(2);
+        expect(target.bounds).toEqual([1, 2, 3, 4]);
+      }
+      expect(getRefreshBounds.calls.count()).toBe(cases.length);
 
-      instance._refresh({ kind: 'unsupported', sourceId: 's1' });
+      await instance._refresh({ kind: 'unsupported', sourceId: 's1' });
       expect(handlers._refreshL7Tiles.calls.count()).toBe(2);
       expect(handlers._refreshMapboxGeoJSON.calls.count()).toBe(1);
     });
 
-    it('should trigger a real mapbox raster repaint through the scheduled timer', () => {
+    it('should trigger a real mapbox raster repaint through the scheduled timer', async () => {
       jasmine.clock().install();
       const sourceCache = {
         clearTiles: jasmine.createSpy('clearTiles'),
@@ -266,9 +268,11 @@ describe('LayerRefreshManager', () => {
       };
       const instance = createManager({ map, layers: [layer('l1', 's1', 1)], sources: { s1: { type: 'raster' } } });
       manager = instance;
+      spyOn(instance, '_getRefreshBounds').and.resolveTo(undefined);
 
       instance.start();
       jasmine.clock().tick(60000);
+      await Promise.resolve();
 
       expect(sourceCache.clearTiles).toHaveBeenCalled();
       expect(sourceCache.update).toHaveBeenCalledWith(map.transform);
@@ -285,11 +289,11 @@ describe('LayerRefreshManager', () => {
       };
       const instance = createManager({ map });
 
-      instance._repaintMapboxRasterTilesSource(map, 's1');
+      instance._repaintMapboxRasterTilesSource(map, { sourceId: 's1' });
       expect(sourceCache.clearTiles).not.toHaveBeenCalled();
 
       map.getSource.and.returnValue({ type: 'vector' });
-      instance._repaintMapboxRasterTilesSource(map, 's1');
+      instance._repaintMapboxRasterTilesSource(map, { sourceId: 's1' });
       expect(sourceCache.clearTiles).not.toHaveBeenCalled();
     });
 
@@ -302,8 +306,30 @@ describe('LayerRefreshManager', () => {
       };
       const instance = createManager({ map });
 
-      expect(() => instance._repaintMapboxRasterTilesSource(map, 's1')).not.toThrow();
+      expect(() => instance._repaintMapboxRasterTilesSource(map, { sourceId: 's1' })).not.toThrow();
       expect(triggerRepaint).not.toHaveBeenCalled();
+    });
+
+    it('should write bounds and rebuild tileBounds in the same repaint', () => {
+      const sourceCache = {
+        clearTiles: jasmine.createSpy('clearTiles'),
+        update: jasmine.createSpy('update')
+      };
+      const source = { type: 'raster', _options: {} };
+      const map = {
+        transform: { zoom: 3 },
+        triggerRepaint: jasmine.createSpy('triggerRepaint'),
+        getSource: () => source,
+        style: { sourceCaches: { s1: sourceCache } }
+      };
+      const instance = createManager({ map });
+
+      instance._repaintMapboxRasterTilesSource(map, { sourceId: 's1', bounds: [10, 20, 30, 40] });
+
+      expect(source.bounds).toEqual([10, 20, 30, 40]);
+      expect(source._options.bounds).toEqual([10, 20, 30, 40]);
+      expect(sourceCache.clearTiles).toHaveBeenCalled();
+      expect(map.triggerRepaint).toHaveBeenCalled();
     });
   });
 
@@ -315,15 +341,15 @@ describe('LayerRefreshManager', () => {
       };
       const instance = createManager({ map });
 
-      instance._repaintMapboxVectorTilesSource(map, 's1');
+      instance._repaintMapboxVectorTilesSource(map, { sourceId: 's1' });
       expect(setTiles).not.toHaveBeenCalled();
 
       map.getSource.and.returnValue({ type: 'vector' });
-      instance._repaintMapboxVectorTilesSource(map, 's1');
+      instance._repaintMapboxVectorTilesSource(map, { sourceId: 's1' });
       expect(setTiles).not.toHaveBeenCalled();
 
       map.getSource.and.returnValue({ tiles: 'not-an-array', setTiles });
-      instance._repaintMapboxVectorTilesSource(map, 's1');
+      instance._repaintMapboxVectorTilesSource(map, { sourceId: 's1' });
       expect(setTiles).not.toHaveBeenCalled();
     });
 
@@ -333,10 +359,23 @@ describe('LayerRefreshManager', () => {
       const map = { getSource: () => ({ tiles, setTiles }) };
       const instance = createManager({ map });
 
-      instance._repaintMapboxVectorTilesSource(map, 's1');
+      instance._repaintMapboxVectorTilesSource(map, { sourceId: 's1' });
 
       expect(setTiles).toHaveBeenCalledWith(tiles);
       expect(setTiles.calls.first().args[0]).not.toBe(tiles);
+    });
+
+    it('should write bounds to the source before setTiles', () => {
+      const tiles = ['http://x/{z}/{x}/{y}.mvt'];
+      const source = { tiles, setTiles: jasmine.createSpy('setTiles'), _options: {} };
+      const map = { getSource: () => source };
+      const instance = createManager({ map });
+
+      instance._repaintMapboxVectorTilesSource(map, { sourceId: 's1', bounds: [10, 20, 30, 40] });
+
+      expect(source.bounds).toEqual([10, 20, 30, 40]);
+      expect(source._options.bounds).toEqual([10, 20, 30, 40]);
+      expect(source.setTiles).toHaveBeenCalled();
     });
   });
 
@@ -395,6 +434,23 @@ describe('LayerRefreshManager', () => {
 
       l7Layer.getSource = () => undefined;
       expect(() => instance._refreshL7Tiles({ sourceId: 's1' })).not.toThrow();
+    });
+
+    it('should set the tile url with parser extent in one call when bounds are present', () => {
+      const setData = jasmine.createSpy('setData');
+      const reloadAll = jasmine.createSpy('reloadAll');
+      const parser = { type: 'json', x: 'x', y: 'y', xIndex: 0, yIndex: 1 };
+      const l7Layer = { setData, getSource: () => ({ parser, tileset: { reloadAll } }) };
+      const instance = createManager({ sources: { s1: { type: 'raster', tiles: ['http://x/1.png'] } } });
+      spyOn(instance, '_getL7Layer').and.returnValue(l7Layer);
+
+      instance._refreshL7Tiles({ sourceId: 's1', bounds: [10, 20, 30, 40] });
+
+      expect(setData.calls.count()).toBe(1);
+      expect(setData.calls.first().args[0]).toBe('http://x/1.png');
+      expect(setData.calls.first().args[1].parser.extent).toEqual([10, 20, 30, 40]);
+      expect(setData.calls.first().args[1].parser.type).toBe('json');
+      expect(reloadAll.calls.count()).toBe(1);
     });
   });
 
