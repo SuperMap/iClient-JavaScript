@@ -83,6 +83,8 @@ Leaflet 核心固定为 **1.9.4**，iClient 脚本和样式使用 Leaflet 分发
 | 参数 | `queryParams` | `queryParameter`、`datasetNames` 等 |
 | 结果路径 | `result.recordsets[0].features` | `result.features` |
 
+`QueryService` 的 Promise 返回值中，首个 recordset 的 GeoJSON FeatureCollection 位于 `response.result.recordsets[0].features`；`FeatureService` 使用 `response.result.features`。
+
 Leaflet 几何查询/分析示例可将 `L.Polygon`、`L.Polyline` 等图层对象直接传入参数；按具体 API 索引确认类型。
 
 ## API 检索指南

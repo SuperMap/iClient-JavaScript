@@ -1,0 +1,56 @@
+{
+  "mapOptions": {
+    "defaultTarget": "map",
+    "note": "ol.supermap.initMap 默认 target 为 map；可通过 mapOptions.target 覆盖。手动 ol.Map 必须提供 target、view 和有尺寸的容器。"
+  },
+  "emptyMap": {
+    "target": "map",
+    "projection": "EPSG:3857",
+    "centerLonLat": [116.39, 39.9],
+    "zoom": 4,
+    "note": "经纬度中心使用 ol.proj.fromLonLat 转换到 View 投影。"
+  },
+  "layerDefaults": {
+    "tileSuperMapRest": {
+      "note": "优先通过 TileSuperMapRest.optionsFromMapJSON 根据 iServer 地图信息生成 source options。"
+    },
+    "vectorTile": {
+      "source": "ol.source.VectorTileSuperMapRest",
+      "layer": "ol.layer.VectorTile",
+      "note": "source 投影、瓦片网格与 View 必须一致；必要时使用 VectorTileStyles。"
+    },
+    "wmts": {
+      "note": "优先使用 WMTSCapabilities + WMTS.optionsFromCapabilities 取得 source options。"
+    },
+    "wms": {
+      "format": "image/png",
+      "transparent": true,
+      "note": "LAYERS、VERSION、CRS/SRS 依据 GetCapabilities。"
+    }
+  },
+  "geojson": {
+    "dataProjection": "EPSG:4326",
+    "featureProjection": "map.getView().getProjection()",
+    "note": "仅在输入确为 WGS84 时使用默认 dataProjection；其他 CRS 必须显式声明。"
+  },
+  "bufferAnalysis": {
+    "defaultEndType": "ol.supermap.BufferEndType.ROUND",
+    "defaultSemicircleLineSegment": 10,
+    "note": "缓冲距离单位由服务坐标系决定，不推断为米。"
+  },
+  "queryParams": {
+    "queryServiceNameFormat": "LayerName@DataSource[.n]（REST Map 地图图层）",
+    "featureServiceNameFormat": "DataSource:DatasetName（REST Data 数据集）",
+    "defaultSpatialQueryMode": "ol.supermap.SpatialQueryMode.INTERSECT",
+    "queryServiceResultPath": "result.recordsets[].features",
+    "featureServiceResultPath": "result.features"
+  },
+  "cdns": {
+    "openlayersVersion": "10.5.0",
+    "openlayersCss": "https://iclient.supermap.io/web/libs/openlayers/10.5.0/ol.min.css",
+    "openlayersJs": "https://iclient.supermap.io/web/libs/openlayers/10.5.0/ol.min.js",
+    "iclientCss": "https://iclient.supermap.io/dist/ol/iclient-ol.min.css",
+    "iclientJs": "https://iclient.supermap.io/dist/ol/iclient-ol-es6.min.js",
+    "note": "直接引入 OpenLayers 10.5.0 和配套 iClient CDN 资源；脚本先 OpenLayers、后 iClient。"
+  }
+}

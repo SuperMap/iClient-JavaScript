@@ -46,23 +46,18 @@
     "description": "Query or analyze spatial data",
     "subIntents": {
       "SQL_QUERY": {
-        "module": "services/feature-service",
         "keywords": ["SQL查询", "属性查询", "按属性查询", "数据服务查询"]
       },
       "SPATIAL_QUERY": {
-        "module": "services/feature-service",
         "keywords": ["空间查询", "几何查询", "INTERSECT"]
       },
       "BUFFER_QUERY": {
-        "module": "services/feature-service",
         "keywords": ["缓冲区查询", "buffer query", "GetFeaturesByBuffer"]
       },
       "MAP_QUERY": {
-        "module": "services/query-service",
         "keywords": ["地图查询", "QueryService", "地图服务查询", "范围查询", "距离查询"]
       },
       "BUFFER_ANALYSIS": {
-        "module": "services/buffer-analysis",
         "keywords": ["缓冲区分析", "bufferAnalysis", "SpatialAnalystService"]
       }
     },
