@@ -595,7 +595,11 @@ export function createWebMapV3Extending(SuperClass, { MapManager, mapRepo, crsMa
         sources,
         options: this.options,
         l7LayerUtil,
-        descriptors: refreshDescriptors
+        descriptors: refreshDescriptors,
+        // 刷新时重新取 bounds 需要 projectInfo 的来源类型与数据集信息
+        projectInfo: this._mapResourceInfo,
+        baseProjection: this._baseProjection,
+        webMapService
       });
       this._layerRefreshManager.start();
     } catch (error) {
