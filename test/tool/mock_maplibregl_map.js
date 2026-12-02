@@ -1,4 +1,4 @@
-﻿﻿import * as maplibregl from 'maplibre-gl';
+﻿import * as maplibregl from 'maplibre-gl';
 import proj4 from 'proj4';
 
 class VectorTileSource {
@@ -494,6 +494,43 @@ class CRS {
 
   getOrigin() {
       return [this.extent[0], this.extent[3]];
+  }
+
+  // L7 渲染（l7-render.mjs）在相机变化时会调用 CRS 的坐标转换方法，
+  // 这些方法由 maplibre-gl-enhance 提供，测试环境未引入 enhance，
+  // 因此在 mock CRS 上补齐，避免 fromWGS84/toWGS84/toLngLat/getLngLatExtent 调用报错。
+  fromWGS84(lnglat) {
+      const lng = lnglat && lnglat[0];
+      const lat = lnglat && lnglat[1];
+      try {
+          return proj4('EPSG:4326', this.epsgCode, [lng, lat]);
+      } catch (e) {
+          return [lng, lat];
+      }
+  }
+
+  toWGS84(coords) {
+      const x = coords && coords[0];
+      const y = coords && coords[1];
+      try {
+          return proj4(this.epsgCode, 'EPSG:4326', [x, y]);
+      } catch (e) {
+          return [x, y];
+      }
+  }
+
+  toLngLat(x, y) {
+      const wgs = this.toWGS84([x, y]);
+      return { lng: wgs[0], lat: wgs[1] };
+  }
+
+  // L7 在单位非 degree 时通过 getLngLatExtent() 取经纬度范围，
+  // 这里把投影坐标系下的 extent 四角转换回 WGS84。
+  getLngLatExtent() {
+      const e = this.getExtent() || [];
+      const sw = this.toWGS84([e[0], e[1]]);
+      const ne = this.toWGS84([e[2], e[3]]);
+      return [sw[0], sw[1], ne[0], ne[1]];
   }
 
   static get(codeSpec) {

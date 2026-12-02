@@ -14,6 +14,25 @@ import mbglmap, { CRS, proj4, ensureOverlayLayersManager } from '../../tool/mock
 import '../../resources/WebMapV3.js';
 import '../../resources/WebMapV5.js';
 
+// 返回一个具备 L7 渲染所需完整接口（fromWGS84/toWGS84/toLngLat/getExtent）的 mock CRS。
+// 这些方法由 maplibre-gl-enhance 提供，测试环境未引入 enhance；原先内联桩只返回
+// { epsgCode, getExtent }，l7-render.mjs 渲染时调用 getCRS().fromWGS84 会报错，
+// 这里优先复用 mock_maplibregl_map 中已注册的 CRS 实例，缺失时再构造兜底对象。
+function getMockCRS(epsgCode) {
+  return (
+    CRS.get(epsgCode) || {
+      epsgCode,
+      unit: 'degree',
+      extent: [-180, -90, 180, 90],
+      getExtent: () => [-180, -90, 180, 90],
+      getLngLatExtent: () => [-180, -90, 180, 90],
+      fromWGS84: (p) => [p && p[0], p && p[1]],
+      toWGS84: (p) => [p && p[0], p && p[1]],
+      toLngLat: (x, y) => ({ lng: x, lat: y })
+    }
+  );
+}
+
 describe('maplibregl-webmap3.0', () => {
   var originalTimeout, testDiv;
   var server = 'http://localhost:8190/iportal/';
@@ -557,7 +576,7 @@ describe('maplibregl-webmap3.0', () => {
     spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
     spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
     maplibregl.Map.prototype.getCRS = function () {
-      return { epsgCode: mapInfo.crs.name, getExtent: () => {} };
+      return getMockCRS(mapInfo.crs.name);
     };
     spyOn(FetchRequest, 'get').and.callFake((url) => {
       if (url.indexOf('web/config/portal.json') > -1) {
@@ -823,7 +842,7 @@ describe('maplibregl-webmap3.0', () => {
     spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
     spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
     maplibregl.Map.prototype.getCRS = function () {
-      return { epsgCode: mapInfo.crs.name, getExtent: () => {} };
+      return getMockCRS(mapInfo.crs.name);
     };
     spyOn(FetchRequest, 'get').and.callFake((url) => {
       if (url.indexOf('web/config/portal.json') > -1) {
@@ -940,7 +959,7 @@ describe('maplibregl-webmap3.0', () => {
     spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
     spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
     maplibregl.Map.prototype.getCRS = function () {
-      return { epsgCode: mapInfo.crs.name, getExtent: () => {} };
+      return getMockCRS(mapInfo.crs.name);
     };
     spyOn(FetchRequest, 'get').and.callFake((url) => {
       if (url.indexOf('web/config/portal.json') > -1) {
@@ -1614,7 +1633,7 @@ describe('maplibregl-webmap3.0', () => {
         expect(sprite).toEqual(nextMapInfo.sprite);
       }
       maplibregl.Map.prototype.getCRS = function () {
-        return { epsgCode: nextMapInfo.crs.name, getExtent: () => {} };
+        return getMockCRS(nextMapInfo.crs.name);
       };
       mapstudioWebmap.options.relatedInfo = JSON.parse(msProjectINfo_L7Layers)
       mapstudioWebmap.setStyle(nextMapInfo, true)
