@@ -33,7 +33,6 @@
   "QUERY": {
     "subIntents": {
       "REST_DATA": {
-        "module": "services/feature-service",
         "keywords": ["REST Data", "FeatureService", "数据集查询", "要素查询"]
       },
       "REST_DATA_FGB": {
@@ -41,14 +40,12 @@
         "keywords": ["FGB查询", "FGB图层", "FeatureService FGB"]
       },
       "REST_MAP": {
-        "module": "services/query-service",
         "keywords": ["REST Map查询", "QueryService", "地图查询"]
       }
     },
     "keywords": ["查询", "SQL查询", "空间查询", "筛选"]
   },
   "SPATIAL_ANALYSIS": {
-    "module": "services/buffer-analysis",
     "keywords": ["缓冲区分析", "SpatialAnalystService", "空间分析"]
   },
   "OGC_CAPABILITIES": {

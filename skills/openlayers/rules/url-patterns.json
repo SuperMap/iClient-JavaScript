@@ -1,0 +1,69 @@
+{
+  "iserver": {
+    "restMap": {
+      "pattern": "https?://{host}:{port}/iserver/services/{serviceName}/rest/maps/{mapName}",
+      "example": "https://iserver.supermap.io/iserver/services/map-world/rest/maps/World",
+      "services": ["ol.supermap.initMap", "ol.supermap.MapService", "ol.supermap.QueryService"],
+      "completionRules": {
+        "incomplete": {
+          "endsWithService": "Append /rest/maps/{mapName}",
+          "endsWithRest": "Append maps/{mapName}",
+          "needsMapName": "Ask for the map name"
+        }
+      }
+    },
+    "restData": {
+      "pattern": "https?://{host}:{port}/iserver/services/{serviceName}/rest/data",
+      "example": "https://iserver.supermap.io/iserver/services/data-world/rest/data",
+      "services": ["ol.supermap.FeatureService"],
+      "completionRules": {
+        "incomplete": {
+          "endsWithService": "Append /rest/data"
+        }
+      }
+    },
+    "spatialAnalyst": {
+      "pattern": "https?://{host}:{port}/iserver/services/{serviceName}/restjsr/spatialanalyst",
+      "example": "https://iserver.supermap.io/iserver/services/spatialanalyst-changchun/restjsr/spatialanalyst",
+      "services": ["ol.supermap.SpatialAnalystService"]
+    },
+    "wmts": {
+      "pattern": "https?://{host}:{port}/iserver/services/{serviceName}/wmts{version}",
+      "example": "https://iserver.supermap.io/iserver/services/map-china/wmts100",
+      "note": "WMTS endpoint 不包含 /rest/maps/{mapName}；使用 capabilities 确认 layer 和 matrixSet。",
+      "services": ["ol.source.WMTS", "ol.format.WMTSCapabilities"]
+    },
+    "wms": {
+      "pattern": "https?://{host}:{port}/iserver/services/{serviceName}/wms{version}/{mapName}",
+      "example": "https://iserver.supermap.io/iserver/services/map-china/wms111/China",
+      "services": ["ol.source.TileWMS", "ol.format.WMSCapabilities"]
+    },
+    "vectorTile": {
+      "pattern": "https?://{host}:{port}/iserver/services/{serviceName}/rest/maps/{mapName}",
+      "example": "https://iserver.supermap.io/iserver/services/map-china/rest/maps/China",
+      "note": "使用 ol.source.VectorTileSuperMapRest，并按地图信息推导网格和样式。",
+      "services": ["ol.source.VectorTileSuperMapRest", "ol.supermap.MapService"]
+    }
+  },
+  "urlToService": {
+    "/rest/maps/": "Use ol.supermap.initMap / MapService / QueryService",
+    "/rest/data": "Use ol.supermap.FeatureService",
+    "/restjsr/spatialanalyst": "Use ol.supermap.SpatialAnalystService",
+    "wmts": "Use ol.source.WMTS",
+    "wms": "Use ol.source.TileWMS"
+  },
+  "autoCompletion": [
+    {
+      "userProvides": "iserver/services/map-world/rest/maps/World",
+      "autoCompleteTo": "https://iserver.supermap.io/iserver/services/map-world/rest/maps/World"
+    },
+    {
+      "userProvides": "https://iserver.supermap.io/iserver/services/map-china",
+      "note": "Ask for map name or whether the endpoint is WMS/WMTS before completing."
+    },
+    {
+      "userProvides": "wmts endpoint without capabilities",
+      "note": "Do not invent layer, matrixSet, style or TileMatrix values; request GetCapabilities."
+    }
+  ]
+}

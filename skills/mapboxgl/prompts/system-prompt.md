@@ -74,6 +74,8 @@ map.on('load', function() { ... });
 | 图层/数据集名称 | `LayerName@DataSource` | `DataSource:DatasetName` |
 | 结果路径 | `result.recordsets[0].features` | `result.features` |
 
+`QueryService` 的 Promise 返回值中，首个 recordset 的 GeoJSON FeatureCollection 位于 `response.result.recordsets[0].features`；`FeatureService` 使用 `response.result.features`。
+
 ## API 检索指南
 
 ### iClient MapboxGL API 索引
@@ -112,8 +114,8 @@ SDK API 索引包含全部类型及成员，通过 SQLite FTS5 API 检索 CLI �
 ```
 1. 用 `node scripts/query-api.mjs get GeometryOverlayAnalystParameters` 或 `DatasetOverlayAnalystParameters` 查询参数定义
 2. 提取参数: sourceGeometry, operateGeometry, operation (CLIP/INTERSECT/UNION/ERASE)
-3. 参考 modules/services/buffer-analysis.md 的 SpatialAnalystService 调用模式
-4. 生成代码
+3. 从 examples SQLite 搜索同类空间分析示例，核实调用流程和响应字段
+4. 生成代码，并按 API 索引和示例检查参数与结果结构
 ```
 
 ## 响应格式

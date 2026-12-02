@@ -1,0 +1,72 @@
+{
+  "MAP_OPERATIONS": {
+    "description": "OpenLayers map/view interaction, layer visibility and events",
+    "module": null,
+    "note": "Use native OpenLayers API and metadata/openlayers declarations; for example map.getView().setCenter/setZoom/fit, map.addLayer/removeLayer, layer.setVisible and map.on",
+    "keywords": ["定位", "缩放", "地图事件", "图层显隐", "setCenter", "setZoom", "fit", "setVisible", "singleclick", "map.on", "view"]
+  },
+  "LOAD_MAP": {
+    "description": "Load an iServer REST Map as a base layer and initialize its view",
+    "module": "core/init-map",
+    "keywords": ["加载地图", "显示地图服务", "iServer地图", "rest maps", "initMap"],
+    "requiredParams": ["url"],
+    "optionalParams": ["target", "center", "zoom"]
+  },
+  "INIT_EMPTY_MAP": {
+    "description": "Create an empty OpenLayers map without a base layer",
+    "module": "core/empty-map",
+    "keywords": ["空地图", "空白地图", "无底图", "new ol.Map", "ol.View"],
+    "requiredParams": ["target"],
+    "optionalParams": ["projection", "center", "zoom"]
+  },
+  "ADD_LAYER": {
+    "description": "Add data or service-backed layers to an OpenLayers map",
+    "subIntents": {
+      "ADD_GEOJSON": {
+        "module": "mapping/add-geojson",
+        "keywords": ["GeoJSON", "ol.format.GeoJSON", "矢量数据源"]
+      },
+      "ADD_VECTOR_TILE": {
+        "module": "mapping/vector-tile",
+        "keywords": ["矢量瓦片", "VectorTileSuperMapRest", "MVT"]
+      },
+      "ADD_WMTS": {
+        "module": "mapping/WMTS",
+        "keywords": ["WMTS", "TileMatrixSet", "matrixSet"]
+      },
+      "ADD_WMS": {
+        "module": "mapping/WMS",
+        "keywords": ["WMS", "TileWMS", "GetCapabilities"]
+      }
+    },
+    "keywords": ["添加图层", "加载数据", "叠加图层", "ol.layer", "ol.source"]
+  },
+  "QUERY_ANALYSIS": {
+    "description": "Query or analyze iServer spatial data",
+    "subIntents": {
+      "SQL_QUERY": {
+        "keywords": ["数据集SQL查询", "GetFeaturesBySQLParameters", "FeatureService"]
+      },
+      "SPATIAL_QUERY": {
+        "keywords": ["地图空间查询", "QueryByGeometryParameters", "INTERSECT"]
+      },
+      "BUFFER_QUERY": {
+        "keywords": ["数据集缓冲查询", "getFeaturesByBuffer", "GetFeaturesByBufferParameters"]
+      },
+      "MAP_QUERY": {
+        "keywords": ["地图查询", "QueryService", "queryByBounds", "queryByDistance"]
+      },
+      "BUFFER_ANALYSIS": {
+        "keywords": ["缓冲区分析", "bufferAnalysis", "SpatialAnalystService"]
+      }
+    },
+    "keywords": ["查询", "空间分析", "SQL", "FeatureService", "QueryService", "缓冲区", "量算"]
+  },
+  "OGC_CAPABILITIES": {
+    "description": "Parse WMS/WMTS GetCapabilities for layer and matrix metadata",
+    "module": "utils/ogc-capabilities",
+    "keywords": ["GetCapabilities", "WMS图层名", "WMTS矩阵集", "TileMatrixSet", "WMTSCapabilities"],
+    "requiredParams": ["url"],
+    "optionalParams": ["service"]
+  }
+}

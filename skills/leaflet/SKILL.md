@@ -50,9 +50,8 @@ skills/leaflet/
 ├── modules/
 │   ├── core/                        # init-map.md, empty-map.md
 │   ├── mapping/                     # add-geojson.md, vector-tile.md, WMTS.md, WMS.md
-│   ├── services/                    # feature-service.md, query-service.md, buffer-analysis.md
 │   └── utils/                       # ogc-capabilities.md
-├── prompts/                         # system-prompt.md, fallback-questions.md, few-shot-examples/
+├── prompts/                         # system-prompt.md, fallback-questions.md
 ├── rules/                           # intent-mapping.json, url-patterns.json, param-defaults.json,
 │                                    # coordinate-system.md, error-handling.md
 ├── scripts/                         # API/examples 检索 CLI 和 SQLite 运行时辅助模块
@@ -85,10 +84,12 @@ skills/leaflet/
 | 类名、方法名、参数和返回值 | SQLite FTS5 查询 CLI | iClient Leaflet API 权威来源 |
 | examples 原文、include 标记和插件资源 | `assets/iclient-leaflet-examples.sqlite` | 从 examples 与 include helper 构建 |
 | Leaflet 原生 API 类型 | `metadata/leaflet/index.d.ts` | 原生 `L.*` 类型；不含 `L.supermap` 扩展 |
-| 高频代码模式 | `modules/` | 地图、图层、查询和缓冲分析场景 |
-| 坐标、URL、错误约束 | `rules/` | 代码生成前校验 |
+| 高频工作流 | `modules/` | 组合多个 API 的任务模板，不作为完整 API 索引 |
+| 跨 API 约束 | `rules/` | 意图路由、坐标、URL 和错误处理，不重复 JSDoc 定义 |
 | CDN、API 选择和响应规范 | `prompts/system-prompt.md` | 生成行为约束 |
 | HTML 骨架 | `templates/index.html` | 固定 Leaflet 1.9.4 CDN 的完整最小模板 |
+
+精确类名、成员、参数类型和返回结构以 SQLite API 索引为准；examples SQLite 提供原始实现证据。现有 modules 只保留 core、mapping、utils 中的高频工作流与平台适配；服务调用按需检索 API 与 examples SQLite。不维护独立 few-shot 副本。
 
 ## 工作时必须遵守的 Leaflet 规则
 
@@ -105,7 +106,7 @@ skills/leaflet/
 
 ### modules 的范围
 
-- **包含**：地图初始化、空白地图、GeoJSON、矢量瓦片、WMTS/WMS、REST Map/Data 查询、缓冲区分析、Capabilities 检查
+- **包含**：地图初始化、空白地图、GeoJSON、矢量瓦片、WMTS/WMS、Capabilities 检查
 - **不包含**：所有低频专题图、网络分析、复杂空间叠加/插值分析等；使用 API 检索 CLI 查明接口后按需生成
 
 ### 模块新增标准

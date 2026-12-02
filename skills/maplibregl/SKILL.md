@@ -11,7 +11,7 @@ description: 超图云GIS网络客户端（SuperMap iClient JavaScript for MapLi
 
 - **SQLite FTS5 API 索引**：完整 JSDoc API 记录检索入口，优先按类、成员或关键词查询，只返回相关记录
 - **SQLite FTS5 examples 索引**：检索 MapLibreGL examples、include helper 与第三方插件资源配置
-- **modules/**：高频场景的预构建模板，提供 MapLibreGL 语义下的参数说明、结果示例与可运行代码
+- **modules/**：保留 core、mapping、utils 中的高频模板；服务 API 和 HTML 用法按需从 SQLite 索引检索
 
 行为规则（CDN 约束、API 选择、错误预防等）见 `prompts/system-prompt.md`。
 
@@ -53,12 +53,8 @@ skills/maplibregl/
 ├── modules/
 │   ├── core/                        # init-map.md, empty-map.md
 │   ├── mapping/                     # add-geojson.md, vector-tile.md, WMTS.md, WMS.md
-│   ├── services/                    # feature-service.md, query-service.md, buffer-analysis.md
 │   └── utils/                       # ogc-capabilities.md, rest-data-vector.md, rest-data-fgb.md
-├── prompts/                         # system-prompt.md, fallback-questions.md,
-│                                    # few-shot-examples/{load-base-map.md, load-vector-tile.md,
-│                                    # load-wmts.md, load-wms.md, rest-data-fgb.md,
-│                                    # buffer-analysis-query.md}
+├── prompts/                         # system-prompt.md, fallback-questions.md
 ├── rules/                           # intent-mapping.json, url-patterns.json, param-defaults.json,
 │                                    # coordinate-system.md, error-handling.md
 ├── scripts/                         # API/examples 检索 CLI 和 SQLite 运行时辅助模块
@@ -97,7 +93,7 @@ skills/maplibregl/
 | 类名、方法名、参数和返回值 | SQLite FTS5 查询 CLI | iClient MapLibreGL API 权威来源 |
 | examples 原文、include 标记和插件资源 | `assets/iclient-maplibregl-examples.sqlite` | 从 examples 与 include helper 构建 |
 | MapLibre GL 原生与 enhance 类型、样式字段 | `metadata/maplibre-gl-enhance/` | 原生 `maplibregl.*` 与本平台 enhance 扩展；不含 iClient 业务 API |
-| 高频代码模式 | `modules/` | 地图、图层、查询和缓冲分析场景 |
+| 高频代码模式 | `modules/core/`、`modules/mapping/`、`modules/utils/` | 地图初始化、图层、OGC 能力与 REST Data FGB 等场景 |
 | 坐标、URL、错误约束 | `rules/` | 代码生成前校验 |
 | CDN、API 选择和响应规范 | `prompts/system-prompt.md` | 生成行为约束 |
 | HTML 骨架 | `templates/index.html` | 固定 MapLibre GL JS 5.24.1 + enhance 5.9.0-2 的完整最小模板 |
@@ -118,8 +114,8 @@ skills/maplibregl/
 
 ### modules 的范围
 
-- **包含**：地图初始化、空白地图、GeoJSON、矢量瓦片、WMTS/WMS、REST Data 矢量瓦片、REST Data FGB 查询结果、REST Map/Data 查询、缓冲区分析、Capabilities 检查
-- **不包含**：叠加分析、插值分析、量算、网络分析、全部低频专题图等；使用 API 检索 CLI 查明接口后按需生成
+- **包含**：地图初始化、空白地图、GeoJSON、矢量瓦片、WMTS/WMS、REST Data 矢量瓦片、REST Data FGB 查询结果、Capabilities 检查
+- **不包含**：REST Map/Data 查询、缓冲区与叠加分析、插值分析、量算、网络分析及低频专题图等；使用 API/examples SQLite 检索并按需生成
 
 ### 模块新增标准
 
