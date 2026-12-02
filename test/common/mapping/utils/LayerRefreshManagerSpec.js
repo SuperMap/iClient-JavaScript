@@ -1,0 +1,527 @@
+import { LayerRefreshManager, REFRESH_KIND } from '../../../../src/common/mapping/utils/LayerRefreshManager';
+
+describe('LayerRefreshManager', () => {
+  let manager;
+
+  function createUtil(isL7 = false) {
+    return {
+      isL7Layer: jasmine.createSpy('isL7Layer').and.returnValue(isL7),
+      getFeaturesByWebMap: jasmine.createSpy('getFeaturesByWebMap').and.resolveTo({ type: 'FeatureCollection', features: [] })
+    };
+  }
+
+  function createManager({ map, layers = [], sources = {}, options = {}, descriptors = {}, util } = {}) {
+    manager = new LayerRefreshManager({
+      map: map || {},
+      layers,
+      sources,
+      options,
+      l7LayerUtil: util || createUtil(),
+      descriptors
+    });
+    return manager;
+  }
+
+  function layer(id, sourceId, intervalMin) {
+    return { id, source: sourceId, metadata: { refreshInterval: intervalMin } };
+  }
+
+  afterEach(() => {
+    if (manager) {
+      manager.destroy();
+      manager = null;
+    }
+    jasmine.clock().uninstall();
+  });
+
+  describe('REFRESH_KIND', () => {
+    it('should expose six frozen refresh kinds', () => {
+      expect(Object.isFrozen(REFRESH_KIND)).toBe(true);
+      expect(REFRESH_KIND).toEqual({
+        L7_RASTER_TILES: 'l7-raster-tiles',
+        L7_VECTOR_TILES: 'l7-vector-tiles',
+        MAPBOX_RASTER_TILES: 'mapbox-raster-tiles',
+        MAPBOX_VECTOR_TILES: 'mapbox-vector-tiles',
+        L7_GEOJSON: 'l7-geojson',
+        MAPBOX_GEOJSON: 'mapbox-geojson'
+      });
+    });
+  });
+
+  describe('constructor', () => {
+    it('should default missing collections to empty values', () => {
+      const instance = new LayerRefreshManager({});
+
+      expect(instance.layers).toEqual([]);
+      expect(instance.sources).toEqual({});
+      expect(instance.options).toEqual({});
+      expect(instance.descriptors).toEqual({});
+      expect(instance.entries).toEqual([]);
+      expect(instance.destroyed).toBe(false);
+    });
+  });
+
+  describe('_getRefreshKind', () => {
+    it('should map mapbox source types when layer is not L7', () => {
+      const instance = createManager();
+      const source = { type: 'raster' };
+
+      expect(instance._getRefreshKind(source, {})).toBe(REFRESH_KIND.MAPBOX_RASTER_TILES);
+      source.type = 'vector';
+      expect(instance._getRefreshKind(source, {})).toBe(REFRESH_KIND.MAPBOX_VECTOR_TILES);
+      source.type = 'geojson';
+      expect(instance._getRefreshKind(source, {})).toBe(REFRESH_KIND.MAPBOX_GEOJSON);
+    });
+
+    it('should map L7 source types when isL7Layer returns true', () => {
+      const instance = createManager({ util: createUtil(true) });
+      const source = { type: 'raster' };
+
+      expect(instance._getRefreshKind(source, { id: 'l7' })).toBe(REFRESH_KIND.L7_RASTER_TILES);
+      source.type = 'vector';
+      expect(instance._getRefreshKind(source, { id: 'l7' })).toBe(REFRESH_KIND.L7_VECTOR_TILES);
+      source.type = 'geojson';
+      expect(instance._getRefreshKind(source, { id: 'l7' })).toBe(REFRESH_KIND.L7_GEOJSON);
+      expect(instance.l7LayerUtil.isL7Layer).toHaveBeenCalledWith({ id: 'l7' });
+    });
+
+    it('should return undefined for unknown types or a missing L7 util', () => {
+      const instance = createManager();
+
+      expect(instance._getRefreshKind({ type: 'mvt' }, {})).toBeUndefined();
+
+      instance.l7LayerUtil = undefined;
+      expect(instance._getRefreshKind({ type: 'raster' }, {})).toBe(REFRESH_KIND.MAPBOX_RASTER_TILES);
+
+      instance.l7LayerUtil = { isL7Layer: undefined };
+      expect(instance._getRefreshKind({ type: 'raster' }, {})).toBe(REFRESH_KIND.MAPBOX_RASTER_TILES);
+    });
+  });
+
+  describe('_collectTargets', () => {
+    it('should skip layers without a valid interval, source, or refresh kind', () => {
+      const instance = createManager({
+        layers: [
+          { id: 'no-metadata', source: 's1' },
+          { id: 'no-source', metadata: { refreshInterval: 1 } },
+          { id: 'zero-interval', source: 's1', metadata: { refreshInterval: 0 } },
+          { id: 'negative-interval', source: 's1', metadata: { refreshInterval: -1 } },
+          { id: 'missing-source', source: 'unknown', metadata: { refreshInterval: 1 } },
+          { id: 'unknown-type', source: 'unknown-type', metadata: { refreshInterval: 1 } }
+        ],
+        sources: {
+          s1: { type: 'raster' },
+          'unknown-type': { type: 'mvt' }
+        }
+      });
+
+      expect(instance._collectTargets()).toEqual([]);
+    });
+
+    it('should convert minutes to milliseconds and require descriptors for GeoJSON', () => {
+      const geojsonDescriptor = { type: 'supermap-rest-data', url: 'http://x/rest' };
+      const instance = createManager({
+        layers: [
+          layer('raster', 'raster-source', 2),
+          layer('vector', 'vector-source', 0.5),
+          layer('inline-geojson', 'inline-source', 1),
+          layer('rest-geojson', 'rest-source', 3),
+          layer('l7-geojson', 'l7-source', 4)
+        ],
+        sources: {
+          'raster-source': { type: 'raster' },
+          'vector-source': { type: 'vector' },
+          'inline-source': { type: 'geojson' },
+          'rest-source': { type: 'geojson' },
+          'l7-source': { type: 'geojson' }
+        },
+        descriptors: {
+          'rest-source': geojsonDescriptor,
+          'l7-source': { type: 'supermap-structured-data', dataId: '1' }
+        },
+        util: createUtil(true)
+      });
+      instance.l7LayerUtil.isL7Layer.and.callFake((item) => item.id === 'l7-geojson');
+
+      expect(instance._collectTargets()).toEqual([
+        { layerId: 'raster', sourceId: 'raster-source', kind: REFRESH_KIND.MAPBOX_RASTER_TILES, intervalMs: 120000 },
+        { layerId: 'vector', sourceId: 'vector-source', kind: REFRESH_KIND.MAPBOX_VECTOR_TILES, intervalMs: 30000 },
+        { layerId: 'rest-geojson', sourceId: 'rest-source', kind: REFRESH_KIND.MAPBOX_GEOJSON, intervalMs: 180000 },
+        { layerId: 'l7-geojson', sourceId: 'l7-source', kind: REFRESH_KIND.L7_GEOJSON, intervalMs: 240000 }
+      ]);
+    });
+  });
+
+  describe('start / stop / destroy', () => {
+    it('should schedule one timer per target and clear them on stop', () => {
+      jasmine.clock().install();
+      const instance = createManager({
+        layers: [layer('l1', 's1', 1), layer('l2', 's2', 2)],
+        sources: { s1: { type: 'raster' }, s2: { type: 'vector' } }
+      });
+      manager = instance;
+      const refresh = spyOn(instance, '_refresh');
+
+      instance.start();
+      expect(instance.entries.length).toBe(2);
+      expect(instance.entries[0].intervalMs).toBe(60000);
+      expect(instance.entries[1].intervalMs).toBe(120000);
+
+      jasmine.clock().tick(60000);
+      expect(refresh.calls.count()).toBe(1);
+      expect(refresh.calls.first().args[0].layerId).toBe('l1');
+
+      jasmine.clock().tick(60000);
+      expect(refresh.calls.count()).toBe(3);
+      expect(refresh.calls.mostRecent().args[0].layerId).toBe('l1');
+
+      instance.stop();
+      expect(instance.entries).toEqual([]);
+      jasmine.clock().tick(120000);
+      expect(refresh.calls.count()).toBe(3);
+    });
+
+    it('should clear existing timers when start is called again', () => {
+      jasmine.clock().install();
+      const instance = createManager({ layers: [layer('l1', 's1', 1)], sources: { s1: { type: 'raster' } } });
+      manager = instance;
+      const refresh = spyOn(instance, '_refresh');
+
+      instance.start();
+      const previousTimer = instance.entries[0].timer;
+      instance.start();
+
+      expect(instance.entries[0].timer).not.toBe(previousTimer);
+      jasmine.clock().tick(60000);
+      expect(refresh.calls.count()).toBe(1);
+    });
+
+    it('should mark destroyed, stop timers, and ignore queued callbacks', () => {
+      let callback;
+      const clearIntervalSpy = spyOn(window, 'clearInterval');
+      spyOn(window, 'setInterval').and.callFake((fn) => {
+        callback = fn;
+        return 42;
+      });
+      const instance = createManager({ layers: [layer('l1', 's1', 1)], sources: { s1: { type: 'raster' } } });
+      manager = instance;
+      const refresh = spyOn(instance, '_refresh');
+
+      instance.start();
+      instance.destroy();
+
+      expect(instance.destroyed).toBe(true);
+      expect(clearIntervalSpy).toHaveBeenCalledWith(42);
+      expect(instance.entries).toEqual([]);
+      callback();
+      expect(refresh).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('_refresh', () => {
+    it('should dispatch every refresh kind to the matching handler', () => {
+      const instance = createManager();
+      const handlers = {
+        _refreshL7Tiles: spyOn(instance, '_refreshL7Tiles'),
+        _repaintMapboxRasterTilesSource: spyOn(instance, '_repaintMapboxRasterTilesSource'),
+        _repaintMapboxVectorTilesSource: spyOn(instance, '_repaintMapboxVectorTilesSource'),
+        _refreshL7GeoJSON: spyOn(instance, '_refreshL7GeoJSON'),
+        _refreshMapboxGeoJSON: spyOn(instance, '_refreshMapboxGeoJSON')
+      };
+      const map = instance.map;
+
+      const cases = [
+        [REFRESH_KIND.L7_RASTER_TILES, '_refreshL7Tiles'],
+        [REFRESH_KIND.L7_VECTOR_TILES, '_refreshL7Tiles'],
+        [REFRESH_KIND.MAPBOX_RASTER_TILES, '_repaintMapboxRasterTilesSource'],
+        [REFRESH_KIND.MAPBOX_VECTOR_TILES, '_repaintMapboxVectorTilesSource'],
+        [REFRESH_KIND.L7_GEOJSON, '_refreshL7GeoJSON'],
+        [REFRESH_KIND.MAPBOX_GEOJSON, '_refreshMapboxGeoJSON']
+      ];
+      cases.forEach(([kind, handler]) => {
+        const target = { kind, sourceId: 's1', layerId: 'l1' };
+        instance._refresh(target);
+        const expectedArgs = handler.startsWith('_repaint') ? [map, 's1'] : [target];
+        expect(handlers[handler]).toHaveBeenCalledWith(...expectedArgs);
+      });
+      expect(handlers._refreshL7Tiles.calls.count()).toBe(2);
+
+      instance._refresh({ kind: 'unsupported', sourceId: 's1' });
+      expect(handlers._refreshL7Tiles.calls.count()).toBe(2);
+      expect(handlers._refreshMapboxGeoJSON.calls.count()).toBe(1);
+    });
+
+    it('should trigger a real mapbox raster repaint through the scheduled timer', () => {
+      jasmine.clock().install();
+      const sourceCache = {
+        clearTiles: jasmine.createSpy('clearTiles'),
+        update: jasmine.createSpy('update')
+      };
+      const triggerRepaint = jasmine.createSpy('triggerRepaint');
+      const map = {
+        transform: { zoom: 3 },
+        triggerRepaint,
+        getSource: jasmine.createSpy('getSource').and.returnValue({ type: 'raster' }),
+        style: { sourceCaches: { s1: sourceCache } }
+      };
+      const instance = createManager({ map, layers: [layer('l1', 's1', 1)], sources: { s1: { type: 'raster' } } });
+      manager = instance;
+
+      instance.start();
+      jasmine.clock().tick(60000);
+
+      expect(sourceCache.clearTiles).toHaveBeenCalled();
+      expect(sourceCache.update).toHaveBeenCalledWith(map.transform);
+      expect(triggerRepaint).toHaveBeenCalled();
+    });
+  });
+
+  describe('_repaintMapboxRasterTilesSource', () => {
+    it('should return when source is missing or not raster', () => {
+      const sourceCache = { clearTiles: jasmine.createSpy('clearTiles') };
+      const map = {
+        getSource: jasmine.createSpy('getSource').and.returnValue(undefined),
+        style: { sourceCaches: { s1: sourceCache } }
+      };
+      const instance = createManager({ map });
+
+      instance._repaintMapboxRasterTilesSource(map, 's1');
+      expect(sourceCache.clearTiles).not.toHaveBeenCalled();
+
+      map.getSource.and.returnValue({ type: 'vector' });
+      instance._repaintMapboxRasterTilesSource(map, 's1');
+      expect(sourceCache.clearTiles).not.toHaveBeenCalled();
+    });
+
+    it('should return when sourceCache is missing', () => {
+      const triggerRepaint = jasmine.createSpy('triggerRepaint');
+      const map = {
+        getSource: () => ({ type: 'raster' }),
+        style: { sourceCaches: {} },
+        triggerRepaint
+      };
+      const instance = createManager({ map });
+
+      expect(() => instance._repaintMapboxRasterTilesSource(map, 's1')).not.toThrow();
+      expect(triggerRepaint).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('_repaintMapboxVectorTilesSource', () => {
+    it('should skip sources without a tiles array', () => {
+      const setTiles = jasmine.createSpy('setTiles');
+      const map = {
+        getSource: jasmine.createSpy('getSource').and.returnValue(undefined)
+      };
+      const instance = createManager({ map });
+
+      instance._repaintMapboxVectorTilesSource(map, 's1');
+      expect(setTiles).not.toHaveBeenCalled();
+
+      map.getSource.and.returnValue({ type: 'vector' });
+      instance._repaintMapboxVectorTilesSource(map, 's1');
+      expect(setTiles).not.toHaveBeenCalled();
+
+      map.getSource.and.returnValue({ tiles: 'not-an-array', setTiles });
+      instance._repaintMapboxVectorTilesSource(map, 's1');
+      expect(setTiles).not.toHaveBeenCalled();
+    });
+
+    it('should call setTiles with a copied tiles array', () => {
+      const tiles = ['http://x/{z}/{x}/{y}.mvt'];
+      const setTiles = jasmine.createSpy('setTiles');
+      const map = { getSource: () => ({ tiles, setTiles }) };
+      const instance = createManager({ map });
+
+      instance._repaintMapboxVectorTilesSource(map, 's1');
+
+      expect(setTiles).toHaveBeenCalledWith(tiles);
+      expect(setTiles.calls.first().args[0]).not.toBe(tiles);
+    });
+  });
+
+  describe('_getL7Layer', () => {
+    it('should return undefined when the map layer is unavailable', () => {
+      const instance = createManager({ map: {} });
+
+      expect(instance._getL7Layer({ layerId: 'l1' })).toBeUndefined();
+
+      instance.map = { getLayer: () => undefined };
+      expect(instance._getL7Layer({ layerId: 'l1' })).toBeUndefined();
+
+      instance.map = { getLayer: () => ({}) };
+      expect(instance._getL7Layer({ layerId: 'l1' })).toBeUndefined();
+    });
+
+    it('should return the native L7 layer', () => {
+      const l7Layer = { setData: jasmine.createSpy('setData') };
+      const instance = createManager({ map: { getLayer: () => ({ getL7Layer: () => l7Layer }) } });
+
+      expect(instance._getL7Layer({ layerId: 'l1' })).toBe(l7Layer);
+    });
+  });
+
+  describe('_refreshL7Tiles', () => {
+    it('should do nothing without an L7 layer', () => {
+      const instance = createManager();
+      spyOn(instance, '_getL7Layer').and.returnValue(undefined);
+
+      expect(() => instance._refreshL7Tiles({ sourceId: 's1' })).not.toThrow();
+    });
+
+    it('should set the first tile url and reload the tileset', () => {
+      const setData = jasmine.createSpy('setData');
+      const reloadAll = jasmine.createSpy('reloadAll');
+      const l7Layer = { setData, getSource: () => ({ tileset: { reloadAll } }) };
+      const instance = createManager({ sources: { s1: { type: 'vector', tiles: ['http://x/1.mvt', 'http://x/2.mvt'] } } });
+      spyOn(instance, '_getL7Layer').and.returnValue(l7Layer);
+
+      instance._refreshL7Tiles({ sourceId: 's1' });
+
+      expect(setData).toHaveBeenCalledWith('http://x/1.mvt');
+      expect(reloadAll).toHaveBeenCalled();
+    });
+
+    it('should reload the tileset even without a tile url and tolerate missing tileset', () => {
+      const setData = jasmine.createSpy('setData');
+      const reloadAll = jasmine.createSpy('reloadAll');
+      const l7Layer = { setData, getSource: () => ({ tileset: { reloadAll } }) };
+      const instance = createManager({ sources: { s1: { type: 'raster' } } });
+      spyOn(instance, '_getL7Layer').and.returnValue(l7Layer);
+
+      instance._refreshL7Tiles({ sourceId: 's1' });
+      expect(setData).not.toHaveBeenCalled();
+      expect(reloadAll).toHaveBeenCalled();
+
+      l7Layer.getSource = () => undefined;
+      expect(() => instance._refreshL7Tiles({ sourceId: 's1' })).not.toThrow();
+    });
+  });
+
+  describe('_refreshL7GeoJSON', () => {
+    it('should skip when L7 layer, descriptor, or request method is missing', async () => {
+      const instance = createManager();
+      const getL7Layer = spyOn(instance, '_getL7Layer').and.returnValue(undefined);
+      await instance._refreshL7GeoJSON({ sourceId: 's1' });
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).not.toHaveBeenCalled();
+
+      const setData = jasmine.createSpy('setData');
+      getL7Layer.and.returnValue({ setData });
+      await instance._refreshL7GeoJSON({ sourceId: 's1' });
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).not.toHaveBeenCalled();
+
+      instance.descriptors.s1 = { type: 'supermap-rest-data' };
+      instance.l7LayerUtil = {};
+      await instance._refreshL7GeoJSON({ sourceId: 's1' });
+      expect(setData).not.toHaveBeenCalled();
+    });
+
+    it('should reuse the descriptor and pass feature request options', async () => {
+      const descriptor = { type: 'supermap-rest-data', url: 'http://x' };
+      const featureCollection = { type: 'FeatureCollection', features: [{ id: 1 }] };
+      const setData = jasmine.createSpy('setData');
+      const instance = createManager({
+        options: { server: 'http://localhost:8190/iportal/', withCredentials: true },
+        descriptors: { s1: descriptor }
+      });
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(featureCollection);
+      spyOn(instance, '_getL7Layer').and.returnValue({ setData });
+
+      await instance._refreshL7GeoJSON({ sourceId: 's1', layerId: 'l1' });
+
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).toHaveBeenCalledWith(descriptor, {
+        server: 'http://localhost:8190/iportal/',
+        withCredentials: true,
+        iportalServiceProxyUrlPrefix: 'http://localhost:8190/iportal/',
+        withoutFormatSuffix: true
+      });
+      expect(setData).toHaveBeenCalledWith(featureCollection);
+    });
+
+    it('should not write empty data and should log request failures', async () => {
+      const setData = jasmine.createSpy('setData');
+      const error = new Error('network');
+      const consoleError = spyOn(console, 'error');
+      const instance = createManager({ descriptors: { s1: { type: 'supermap-rest-data' } } });
+      spyOn(instance, '_getL7Layer').and.returnValue({ setData });
+
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(undefined);
+      await instance._refreshL7GeoJSON({ sourceId: 's1', layerId: 'l1' });
+      expect(setData).not.toHaveBeenCalled();
+
+      instance.l7LayerUtil.getFeaturesByWebMap.and.rejectWith(error);
+      await instance._refreshL7GeoJSON({ sourceId: 's1', layerId: 'l2' });
+      expect(consoleError).toHaveBeenCalledWith('refresh l7 layer failed', 'l2', error);
+    });
+  });
+
+  describe('_refreshMapboxGeoJSON', () => {
+    it('should skip without a descriptor or request method', async () => {
+      const instance = createManager();
+      const getSource = jasmine.createSpy('getSource');
+      instance.map = { getSource };
+
+      await instance._refreshMapboxGeoJSON({ sourceId: 's1' });
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).not.toHaveBeenCalled();
+
+      instance.descriptors.s1 = { type: 'supermap-rest-data' };
+      instance.l7LayerUtil = {};
+      await instance._refreshMapboxGeoJSON({ sourceId: 's1' });
+      expect(getSource).not.toHaveBeenCalled();
+    });
+
+    it('should write the fresh FeatureCollection into the mapbox source', async () => {
+      const featureCollection = { type: 'FeatureCollection', features: [] };
+      const setData = jasmine.createSpy('setData');
+      const descriptor = { type: 'supermap-rest-data' };
+      const instance = createManager({
+        options: { server: '/iportal/', token: 't' },
+        descriptors: { s1: descriptor }
+      });
+      instance.map.getSource = () => ({ setData });
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(featureCollection);
+
+      await instance._refreshMapboxGeoJSON({ sourceId: 's1' });
+
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).toHaveBeenCalledWith(descriptor, {
+        server: '/iportal/',
+        token: 't',
+        iportalServiceProxyUrlPrefix: '/iportal/',
+        withoutFormatSuffix: true
+      });
+      expect(setData).toHaveBeenCalledWith(featureCollection);
+    });
+
+    it('should tolerate missing source setData, empty data, and request failures', async () => {
+      const consoleError = spyOn(console, 'error');
+      const error = new Error('failed');
+      const instance = createManager({ descriptors: { s1: { type: 'supermap-rest-data' } } });
+      instance.map.getSource = () => undefined;
+
+      await expectAsync(instance._refreshMapboxGeoJSON({ sourceId: 's1' })).toBeResolved();
+
+      const source = { setData: jasmine.createSpy('setData') };
+      instance.map.getSource = () => source;
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(undefined);
+      await instance._refreshMapboxGeoJSON({ sourceId: 's1' });
+      expect(source.setData).not.toHaveBeenCalled();
+
+      instance.l7LayerUtil.getFeaturesByWebMap.and.rejectWith(error);
+      await instance._refreshMapboxGeoJSON({ sourceId: 's1' });
+      expect(consoleError).toHaveBeenCalledWith('refresh geojson source failed', 's1', error);
+    });
+  });
+
+  describe('_featureOptions', () => {
+    it('should derive the proxy prefix from options.server and force withoutFormatSuffix', () => {
+      const instance = createManager({ options: { server: 'http://x/iportal/', withCredentials: false } });
+
+      expect(instance._featureOptions()).toEqual({
+        server: 'http://x/iportal/',
+        withCredentials: false,
+        iportalServiceProxyUrlPrefix: 'http://x/iportal/',
+        withoutFormatSuffix: true
+      });
+    });
+  });
+});

@@ -2096,7 +2096,21 @@ export function L7LayerUtil(config) {
       return ChartController.markerLayers;
     },
     removeL7MarkerLayer,
-    getRestDataGeojsonByWebMap
+    getRestDataGeojsonByWebMap,
+    // 统一的要素请求出口：按 webmap source 的 data 类型复用上图时的方法，供图层自动刷新使用
+    getFeaturesByWebMap(data, options) {
+      if (!data) {
+        return Promise.resolve(undefined);
+      }
+      if (data.type === 'supermap-rest-data') {
+        return getRestDataGeojsonByWebMap(data, options);
+      }
+      if (data.type === 'supermap-structured-data') {
+        return getStructuredDataGeojsonByWebMap(data, options);
+      }
+      // 已经是 FeatureCollection 或未知类型，原样返回
+      return Promise.resolve(data);
+    }
   }
 }
 
