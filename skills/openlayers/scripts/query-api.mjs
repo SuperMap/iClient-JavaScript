@@ -88,21 +88,25 @@ function formatEntry(row, api) {
 function rowsFromEntryRows(db, entryRows) {
   const sources = new Map();
   return entryRows.map(row => {
-    if (!sources.has(row.source_file)) {
-      const source = db.prepare('SELECT raw_gzip FROM api_files WHERE source_file = ?').get(row.source_file);
+    if (!sources.has(row.file_id)) {
+      const source = db.prepare('SELECT raw_gzip, category FROM api_files WHERE id = ?').get(row.file_id);
       if (!source) throw new Error(`API source missing from index: ${row.source_file}`);
-      sources.set(row.source_file, decodeApiEntry(source));
+      sources.set(row.file_id, { records: decodeApiEntry(source), category: source.category });
     }
-    const api = sources.get(row.source_file)[row.record_index];
+    const source = sources.get(row.file_id);
+    const api = source.records[row.record_index];
     if (!api) throw new Error(`API record missing from index: ${row.source_file}#${row.record_index}`);
-    return formatEntry(row, api);
+    return formatEntry({ ...row, category: api.modulecategory?.category || source.category || '' }, api);
   });
 }
 
 function getEntryRows(db, whereSql, parameters) {
   return db.prepare(`
-    SELECT id, class_name, source_file, record_index, kind, name, longname, memberof, category
+    SELECT api_entries.id, api_entries.file_id, api_entries.record_index,
+      api_files.class_name, api_files.source_file, api_entries.kind, api_entries.name,
+      api_entries.longname, api_entries.memberof
     FROM api_entries
+    JOIN api_files ON api_files.id = api_entries.file_id
     WHERE ${whereSql}
   `).all(...parameters);
 }
@@ -173,11 +177,12 @@ function getSearchCandidateRows(db, terms) {
   const match = getFtsSearchTerms(terms).join(' OR ');
   if (!match) return [];
   return db.prepare(`
-    SELECT api_entries.id, api_entries.class_name, api_entries.source_file,
-      api_entries.record_index, api_entries.kind, api_entries.name, api_entries.longname,
-      api_entries.memberof, api_entries.category
+    SELECT api_entries.id, api_entries.file_id, api_entries.record_index,
+      api_files.class_name, api_files.source_file, api_entries.kind, api_entries.name,
+      api_entries.longname, api_entries.memberof
     FROM api_search
     JOIN api_entries ON api_entries.id = api_search.rowid
+    JOIN api_files ON api_files.id = api_entries.file_id
     WHERE api_search MATCH ?
   `).all(match);
 }
@@ -185,24 +190,28 @@ function getSearchCandidateRows(db, terms) {
 function getSearchMatches(db, candidateRows, terms, query) {
   const candidatesByFile = new Map();
   for (const row of candidateRows) {
-    if (!candidatesByFile.has(row.source_file)) candidatesByFile.set(row.source_file, []);
-    candidatesByFile.get(row.source_file).push(row);
+    if (!candidatesByFile.has(row.file_id)) candidatesByFile.set(row.file_id, []);
+    candidatesByFile.get(row.file_id).push(row);
   }
 
   const matches = [];
-  for (const [sourceFile, rows] of candidatesByFile) {
-    const source = db.prepare('SELECT raw_gzip, record_count FROM api_files WHERE source_file = ?').get(sourceFile);
-    if (!source) throw new Error(`API source missing from index: ${sourceFile}`);
+  for (const [fileId, rows] of candidatesByFile) {
+    const source = db.prepare('SELECT raw_gzip, category, record_count FROM api_files WHERE id = ?').get(fileId);
+    if (!source) throw new Error(`API source missing from index: ${rows[0].source_file}`);
     const records = decodeApiEntry(source);
     if (records.length !== source.record_count) {
-      throw new Error(`API record count mismatch in ${sourceFile}: expected ${source.record_count}, found ${records.length}.`);
+      throw new Error(`API record count mismatch in ${rows[0].source_file}: expected ${source.record_count}, found ${records.length}.`);
     }
     for (const row of rows) {
       const api = records[row.record_index];
-      if (!api) throw new Error(`API record missing from index: ${sourceFile}#${row.record_index}`);
-      const searchText = getApiSearchText(row, api);
-      const rank = rankEntry(row, searchText, terms, query.trim());
-      if (rank.matchedTerms > 0) matches.push({ row, ...rank });
+      if (!api) throw new Error(`API record missing from index: ${rows[0].source_file}#${row.record_index}`);
+      const rankedRow = {
+        ...row,
+        category: api.modulecategory?.category || source.category || ''
+      };
+      const searchText = getApiSearchText(rankedRow, api);
+      const rank = rankEntry(rankedRow, searchText, terms, query.trim());
+      if (rank.matchedTerms > 0) matches.push({ row: rankedRow, ...rank });
     }
   }
   return matches;
@@ -211,7 +220,7 @@ function getSearchMatches(db, candidateRows, terms, query) {
 function runSearch(db, query, limit) {
   const exactRows = getEntryRows(
     db,
-    'lower(class_name) = lower(?) OR lower(name) = lower(?) OR lower(longname) = lower(?)',
+    'lower(api_files.class_name) = lower(?) OR lower(api_entries.name) = lower(?) OR lower(api_entries.longname) = lower(?)',
     [query, query, query]
   ).sort((left, right) => {
     const leftRank = left.class_name.toLowerCase() === query.toLowerCase() ? 0 : 1;
@@ -248,23 +257,32 @@ function runSearch(db, query, limit) {
 }
 
 function runGet(db, className, options) {
-  const where = ['lower(class_name) = lower(?)'];
+  const where = ['lower(api_files.class_name) = lower(?)'];
   const parameters = [className];
   if (options.member) {
-    where.push('(lower(name) = lower(?) OR lower(longname) = lower(?))');
+    where.push('(lower(api_entries.name) = lower(?) OR lower(api_entries.longname) = lower(?))');
     parameters.push(options.member, options.member);
   }
   if (options.kind) {
-    where.push('lower(kind) = lower(?)');
+    where.push('lower(api_entries.kind) = lower(?)');
     parameters.push(options.kind);
   }
   const whereSql = where.join(' AND ');
-  const count = db.prepare(`SELECT COUNT(*) AS count FROM api_entries WHERE ${whereSql}`).get(...parameters).count;
-  const rows = db.prepare(`
-    SELECT id, class_name, source_file, record_index, kind, name, longname, memberof, category
+  const count = db.prepare(`
+    SELECT COUNT(*) AS count
     FROM api_entries
+    JOIN api_files ON api_files.id = api_entries.file_id
     WHERE ${whereSql}
-    ORDER BY CASE kind WHEN 'class' THEN 0 ELSE 1 END, kind, name, id
+  `).get(...parameters).count;
+  const rows = db.prepare(`
+    SELECT api_entries.id, api_entries.file_id, api_entries.record_index,
+      api_files.class_name, api_files.source_file, api_entries.kind, api_entries.name,
+      api_entries.longname, api_entries.memberof
+    FROM api_entries
+    JOIN api_files ON api_files.id = api_entries.file_id
+    WHERE ${whereSql}
+    ORDER BY CASE api_entries.kind WHEN 'class' THEN 0 ELSE 1 END,
+      api_entries.kind, api_entries.name, api_entries.id
     LIMIT ?
   `).all(...parameters, options.limit);
   return {

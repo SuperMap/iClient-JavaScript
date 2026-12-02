@@ -57,12 +57,10 @@ for (const sourceFile of sourceFiles) {
       fileId,
       recordIndex,
       className,
-      sourceFile,
       kind: String(record.kind || ''),
       name: String(record.name || ''),
       longname: String(record.longname || ''),
       memberof: String(record.memberof || ''),
-      category: String(record.modulecategory?.category || classCategory),
       searchText: getApiSearchText({
         class_name: className,
         category: String(record.modulecategory?.category || classCategory),
@@ -88,7 +86,7 @@ try {
     PRAGMA journal_mode = OFF;
     PRAGMA synchronous = OFF;
     PRAGMA page_size = 4096;
-    PRAGMA user_version = 2;
+    PRAGMA user_version = 3;
     CREATE TABLE api_files (
       id INTEGER PRIMARY KEY,
       class_name TEXT NOT NULL UNIQUE,
@@ -101,17 +99,12 @@ try {
       id INTEGER PRIMARY KEY,
       file_id INTEGER NOT NULL REFERENCES api_files(id),
       record_index INTEGER NOT NULL,
-      class_name TEXT NOT NULL,
-      source_file TEXT NOT NULL,
       kind TEXT NOT NULL,
       name TEXT NOT NULL,
       longname TEXT NOT NULL,
       memberof TEXT NOT NULL,
-      category TEXT NOT NULL,
       UNIQUE(file_id, record_index)
     );
-    CREATE INDEX api_entries_class ON api_entries(class_name, kind, name);
-    CREATE INDEX api_entries_name ON api_entries(name, longname);
     CREATE VIRTUAL TABLE api_search USING fts5(search_terms, tokenize='unicode61', detail=none, content='');
     CREATE TABLE index_info (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
@@ -122,8 +115,8 @@ try {
   `);
   const insertEntry = db.prepare(`
     INSERT INTO api_entries
-      (id, file_id, record_index, class_name, source_file, kind, name, longname, memberof, category)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, file_id, record_index, kind, name, longname, memberof)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
   `);
   const insertSearchTerms = db.prepare('INSERT INTO api_search (rowid, search_terms) VALUES (?, ?)');
 
@@ -137,22 +130,23 @@ try {
       index + 1,
       row.fileId,
       row.recordIndex,
-      row.className,
-      row.sourceFile,
       row.kind,
       row.name,
       row.longname,
-      row.memberof,
-      row.category
+      row.memberof
     );
-    insertSearchTerms.run(index + 1, getApiSearchTerms(row, row.searchText));
+    insertSearchTerms.run(index + 1, getApiSearchTerms(row, row.searchText, { includeHanTrigrams: false }));
   }
   const insertInfo = db.prepare('INSERT INTO index_info (key, value) VALUES (?, ?)');
-  insertInfo.run('schemaVersion', '2');
+  insertInfo.run('schemaVersion', '3');
   insertInfo.run('sourceSha256', digest.digest('hex'));
   insertInfo.run('sourceFiles', String(sourceRows.length));
   insertInfo.run('recordCount', String(entryRows.length));
-  db.exec('COMMIT; VACUUM;');
+  db.exec(`
+    INSERT INTO api_search(api_search) VALUES ('optimize');
+    COMMIT;
+    VACUUM;
+  `);
   db.close();
   db = undefined;
 
