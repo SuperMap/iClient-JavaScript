@@ -803,3 +803,80 @@ describe('L7LayerUtil', () => {
     });
   });
 });
+
+describe('L7LayerUtil - getFeaturesByWebMap', () => {
+  const util = L7LayerUtil({
+    webMapService: {
+      handleUrlWithCredentials: jasmine.createSpy('handleUrlWithCredentials').and.returnValue(true)
+    }
+  });
+  const server = 'http://localhost:8190/iportal/';
+  const options = { server, withCredentials: false, iportalServiceProxyUrlPrefix: server };
+
+  it('should resolve undefined when no descriptor is provided', async () => {
+    await expectAsync(util.getFeaturesByWebMap(undefined, options)).toBeResolvedTo(undefined);
+  });
+
+  it('should pass through inline FeatureCollection and unknown types', async () => {
+    const inline = { type: 'FeatureCollection', features: [] };
+    const unknown = { type: 'custom-data', url: 'http://x' };
+
+    expect(await util.getFeaturesByWebMap(inline, options)).toBe(inline);
+    expect(await util.getFeaturesByWebMap(unknown, options)).toBe(unknown);
+  });
+
+  it('should reuse getRestDataGeojsonByWebMap for supermap-rest-data', async () => {
+    const getSpy = spyOn(FetchRequest, 'get').and.callFake((url) => {
+      if (url.indexOf('/fields.json') > -1) {
+        return Promise.resolve(new Response(JSON.stringify([
+          { name: 'SmID', caption: 'SmID', type: 'INT', isSystemField: true }
+        ])));
+      }
+      if (url.indexOf('/domain.json') > -1) {
+        return Promise.resolve(new Response(JSON.stringify([])));
+      }
+      return Promise.resolve();
+    });
+    const postSpy = spyOn(FetchRequest, 'post').and.callFake(() => Promise.resolve(
+      new Response(JSON.stringify({
+        features: [{ type: 'Feature', geometry: null, properties: { SMID: 1 } }]
+      }))
+    ));
+
+    const result = await util.getFeaturesByWebMap({
+      type: 'supermap-rest-data',
+      url: 'http://localhost:8090/iserver/services/data-Building/rest/data/featureResults.geojson?returnContent=true',
+      dataSourceName: 'newBuilding',
+      datasetName: 'New_LINE'
+    }, options);
+
+    expect(getSpy).toHaveBeenCalled();
+    expect(postSpy).toHaveBeenCalled();
+    expect(result.type).toBe('FeatureCollection');
+    expect(result.features.length).toBe(1);
+    expect(result.features[0].properties.SmID).toBe(1);
+  });
+
+  it('should reuse getStructuredDataGeojsonByWebMap for supermap-structured-data', async () => {
+    const features = [{ type: 'Feature', geometry: { type: 'Point', coordinates: [1, 2] }, properties: {} }];
+    const getSpy = spyOn(FetchRequest, 'get').and.callFake((url) => {
+      if (url.indexOf('/ogc-features/collections/all/items.json') > -1) {
+        return Promise.resolve(new Response(JSON.stringify({ features, links: [] })));
+      }
+      if (url.indexOf('/structureddata.json') > -1) {
+        return Promise.resolve(new Response(JSON.stringify({ epsgCode: 4326 })));
+      }
+      return Promise.resolve();
+    });
+
+    const result = await util.getFeaturesByWebMap({
+      type: 'supermap-structured-data',
+      dataId: '1554834293'
+    }, options);
+
+    expect(getSpy.calls.allArgs().map((args) => args[0])).toContain(
+      `${server}web/datas/1554834293/structureddata.json`
+    );
+    expect(result).toEqual({ type: 'FeatureCollection', features });
+  });
+});

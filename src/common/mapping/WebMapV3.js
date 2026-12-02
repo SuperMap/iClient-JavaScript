@@ -4,6 +4,7 @@
 import { FetchRequest } from '../util/FetchRequest';
 import { getLayerCatalogRenderLayers, getLayerInfosFromCatalogs, getMainLayerFromCatalog, isSameRasterLayer, mergeFeatures, transformUrl, flipImageVertically, isMapVersionGreaterThan } from './utils/util';
 import { SourceListModelV3 } from './utils/SourceListModelV3';
+import { LayerRefreshManager } from './utils/LayerRefreshManager';
 import cloneDeep from 'lodash.clonedeep';
 
 const LEGEND_RENDER_TYPE = {
@@ -209,6 +210,7 @@ export function createWebMapV3Extending(SuperClass, { MapManager, mapRepo, crsMa
     this._spriteDatas = {};
     this._appendLayers = false;
     this._baseProjection = '';
+    this._layerRefreshManager = null;
   }
 
   initializeMap(mapInfo, map) {
@@ -248,6 +250,10 @@ export function createWebMapV3Extending(SuperClass, { MapManager, mapRepo, crsMa
   }
 
   clean(removeMap = true) {
+    if (this._layerRefreshManager) {
+      this._layerRefreshManager.destroy();
+      this._layerRefreshManager = null;
+    }
     if (this.map) {
       if (this._sourceListModel) {
         this._sourceListModel.destroy();
@@ -557,6 +563,14 @@ export function createWebMapV3Extending(SuperClass, { MapManager, mapRepo, crsMa
         metadata: Object.assign(this._mapInfo.metadata, { layerCatalog })
       });
       Object.assign(this._mapResourceInfo, { catalogs });
+      // 上图前保存原始要素 descriptor，供自动刷新时复用上图请求方法重新取数
+      const refreshDescriptors = {};
+      Object.keys(sources).forEach((sourceId) => {
+        const source = sources[sourceId];
+        if (source && source.type === 'geojson' && source.data && source.data.type && source.data.type !== 'FeatureCollection') {
+          refreshDescriptors[sourceId] = source.data;
+        }
+      });
       const mapboxglLayers = layers.filter((layer) => !l7LayerUtil.isL7Layer(layer));
       const mapboxSourceIds = mapboxglLayers.map((layer) => layer.source);
       for(const sourceId of mapboxSourceIds) {
@@ -583,6 +597,19 @@ export function createWebMapV3Extending(SuperClass, { MapManager, mapRepo, crsMa
       }
       this._createLegendInfo();
       this._sendMapToUser();
+      // 图层上图完成后，按 metadata.refreshInterval 启动自动刷新
+      if (this._layerRefreshManager) {
+        this._layerRefreshManager.destroy();
+      }
+      this._layerRefreshManager = new LayerRefreshManager({
+        map: this.map,
+        layers,
+        sources,
+        options: this.options,
+        l7LayerUtil,
+        descriptors: refreshDescriptors
+      });
+      this._layerRefreshManager.start();
     } catch (error) {
       this.fire('mapcreatefailed', { error, map: this.map });
       console.error(error);

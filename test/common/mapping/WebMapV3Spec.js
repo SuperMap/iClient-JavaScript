@@ -9,6 +9,7 @@ import {
 import { createWebMapBaseExtending } from '../../../src/common/mapping/WebMapBase';
 import { Events } from '../../../src/common/commontypes';
 import { FetchRequest } from '../../../src/common/util/FetchRequest';
+import { LayerRefreshManager, REFRESH_KIND } from '../../../src/common/mapping/utils/LayerRefreshManager';
 
 const mockCrsManager = {
   isSameProjection: () => true,
@@ -722,6 +723,7 @@ describe('WebMapV3 - constructor', () => {
     expect(inst._spriteDatas).toEqual({});
     expect(inst._appendLayers).toBe(false);
     expect(inst._baseProjection).toBe('');
+    expect(inst._layerRefreshManager).toBeNull();
   });
 
   it('should default relatedInfo to empty object', () => {
@@ -839,6 +841,18 @@ describe('WebMapV3 - cleanLayers and clean', () => {
     const { instance } = createTestContext({ withMapBase: true });
     instance.map = null;
     expect(() => instance.clean()).not.toThrow();
+  });
+
+  it('clean should destroy the layer refresh manager even when map is null', () => {
+    const { instance } = createTestContext({ withMapBase: true });
+    const destroy = jasmine.createSpy('destroy');
+    instance.map = null;
+    instance._layerRefreshManager = { destroy };
+
+    instance.clean();
+
+    expect(destroy).toHaveBeenCalled();
+    expect(instance._layerRefreshManager).toBeNull();
   });
 });
 
@@ -1308,6 +1322,90 @@ describe('WebMapV3 - _addLayersToMap', () => {
     await instance._addLayersToMap();
 
     expect(fire).toHaveBeenCalledWith('mapcreatefailed', { error: jasmine.any(Error), map: instance.map });
+  });
+
+  it('should save original descriptors and start auto refresh after layers are added', async () => {
+    const { instance, l7LayerUtil } = setupAddLayers();
+    const restDescriptor = { type: 'supermap-rest-data' };
+    instance._mapInfo.sources.s1.data = restDescriptor;
+    instance._mapInfo.layers[0].metadata = { refreshInterval: 1 };
+
+    await instance._addLayersToMap();
+    const refreshManager = instance._layerRefreshManager;
+
+    try {
+      expect(refreshManager instanceof LayerRefreshManager).toBe(true);
+      expect(refreshManager.map).toBe(instance.map);
+      expect(refreshManager.layers).toBe(instance._mapInfo.layers);
+      expect(refreshManager.sources).toBe(instance._mapInfo.sources);
+      expect(refreshManager.options).toBe(instance.options);
+      expect(refreshManager.l7LayerUtil).toBe(l7LayerUtil);
+      // descriptor 在 rest 数据被转换前保存，上图后的 source.data 已是 FeatureCollection
+      expect(refreshManager.descriptors.s1).toBe(restDescriptor);
+      expect(instance._mapInfo.sources.s1.data).toEqual({ converted: true });
+      expect(refreshManager.entries.length).toBe(1);
+      expect(refreshManager.entries[0].kind).toBe(REFRESH_KIND.MAPBOX_GEOJSON);
+      expect(refreshManager.entries[0].intervalMs).toBe(60000);
+    } finally {
+      refreshManager.destroy();
+    }
+  });
+
+  it('should destroy a previous refresh manager before creating a new one', async () => {
+    const { instance } = setupAddLayers();
+    const previous = { destroy: jasmine.createSpy('destroy') };
+    instance._layerRefreshManager = previous;
+
+    await instance._addLayersToMap();
+
+    expect(previous.destroy).toHaveBeenCalled();
+    expect(instance._layerRefreshManager).not.toBe(previous);
+    expect(instance._layerRefreshManager.entries).toEqual([]);
+    instance._layerRefreshManager.destroy();
+  });
+
+  it('should collect only remote descriptors and honor each layer interval', async () => {
+    const { instance, l7LayerUtil } = createTestContext();
+    const addSource = jasmine.createSpy('addSource');
+    instance.map = {
+      getSource: () => undefined,
+      addSource,
+      addLayer: jasmine.createSpy('addLayer'),
+      getLayer: () => undefined,
+      overlayLayersManager: {}
+    };
+    instance._mapInfo = {
+      sources: {
+        inline: { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+        rest: { type: 'geojson', data: { type: 'supermap-rest-data', url: 'http://x/rest' } },
+        tiles: { type: 'vector', tiles: ['http://x/{z}/{x}/{y}.mvt'] }
+      },
+      layers: [
+        { id: 'inline-layer', source: 'inline', metadata: { refreshInterval: 1 } },
+        { id: 'rest-layer', source: 'rest', metadata: { refreshInterval: 2 } },
+        { id: 'tiles-layer', source: 'tiles', metadata: { refreshInterval: 3 } }
+      ],
+      metadata: { layerCatalog: [] }
+    };
+    instance._mapResourceInfo = { catalogs: [] };
+    instance.options = { server: 'http://localhost:8190/iportal/' };
+    l7LayerUtil.getRestDataGeojsonByWebMap.and.resolveTo({ type: 'FeatureCollection', features: [] });
+    spyOn(instance, '_createLegendInfo');
+    spyOn(instance, '_sendMapToUser');
+
+    await instance._addLayersToMap();
+    const refreshManager = instance._layerRefreshManager;
+
+    try {
+      expect(Object.keys(refreshManager.descriptors)).toEqual(['rest']);
+      expect(refreshManager.entries.map((entry) => entry.kind)).toEqual([
+        REFRESH_KIND.MAPBOX_GEOJSON,
+        REFRESH_KIND.MAPBOX_VECTOR_TILES
+      ]);
+      expect(refreshManager.entries.map((entry) => entry.intervalMs)).toEqual([120000, 180000]);
+    } finally {
+      refreshManager.destroy();
+    }
   });
 });
 

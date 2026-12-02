@@ -245,6 +245,7 @@ import './common/util/RequestcryptUtilSpec.js';
 
 import './common/mapping/utils/AppreciableLayerBaseSpec.js'
 import './common/mapping/utils/L7LayerUtilSpec';
+import './common/mapping/utils/LayerRefreshManagerSpec.js';
 import './common/mapping/MapBaseSpec.js'
 import './common/mapping/utils/ColorUtilSpec.js';
 import './common/mapping/utils/SourceListModelV2Spec.js';
