@@ -9,6 +9,7 @@ import { CRSManager } from '../../../src/maplibregl/mapping/webmap/CRSManager';
 import { featureFilter, expression } from '@maplibre/maplibre-gl-style-spec';
 import spec from '@maplibre/maplibre-gl-style-spec/src/reference/v8';
 import { L7, L7Layer } from '../../../src/maplibregl/overlay/L7Layer';
+import { setL7Render } from '../../../src/maplibregl/overlay/L7/renderRegistry';
 import * as mockL7 from '../../tool/mock_l7';
 import mbglmap, { CRS, proj4, ensureOverlayLayersManager } from '../../tool/mock_maplibregl_map';
 import '../../resources/WebMapV3.js';
@@ -66,6 +67,9 @@ describe('maplibregl-webmap3.0', () => {
     mbglmap.prototype.getL7Scene = maplibregl.Map.prototype.getL7Scene;
     maplibregl.CRS = CRS;
     maplibregl.proj4 = proj4;
+    // L7 在 src 中是通过 Proxy 动态读取 render 模块的，spyOn(L7, 'xxx') 不会生效，
+    // 这里通过 setL7Render 注入 mock，确保用例不会真正创建 L7 Scene/渲染器。
+    setL7Render(mockL7);
   });
   afterEach(() => {
     if (mapstudioWebmap && mapstudioWebmap.map) {
@@ -78,6 +82,7 @@ describe('maplibregl-webmap3.0', () => {
     mbglmap.prototype.getL7Scene = undefined;
     maplibregl.CRS = undefined;
     maplibregl.proj4 = undefined;
+    setL7Render(null);
   });
 
   it('initialize_background', (done) => {
@@ -569,12 +574,7 @@ describe('maplibregl-webmap3.0', () => {
 
   it('load l7Layers', (done) => { 
     const mapInfo = JSON.parse(mapstudioWebMap_L7Layers);
-    spyOn(L7, 'PointLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'LineLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'PolygonLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'HeatmapLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
-    spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
+    // L7 已在 beforeEach 中通过 setL7Render 注入 mock，无需 spyOn
     maplibregl.Map.prototype.getCRS = function () {
       return getMockCRS(mapInfo.crs.name);
     };
@@ -789,12 +789,7 @@ describe('maplibregl-webmap3.0', () => {
     mbglmap.prototype.getL7Scene = maplibregl.Map.prototype.getL7Scene;
     const spyTest = spyOn(MapManagerUtil, 'default').and.callFake(mbglmap);
     const mapInfo = JSON.parse(mapstudioWebMap_L7Layers);
-    spyOn(L7, 'PointLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'LineLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'PolygonLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'HeatmapLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
-    spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
+    // L7 已在 beforeEach 中通过 setL7Render 注入 mock，无需 spyOn
     spyOn(FetchRequest, 'get').and.callFake((url) => {
       if (url.indexOf('web/config/portal.json') > -1) {
         return Promise.resolve(new Response(JSON.stringify(iportal_serviceProxy)));
@@ -835,12 +830,7 @@ describe('maplibregl-webmap3.0', () => {
 
   it('copy l7Layer', (done) => {
     const mapInfo = JSON.parse(mapstudioWebMap_L7Layers);
-    spyOn(L7, 'PointLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'LineLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'PolygonLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'HeatmapLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
-    spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
+    // L7 已在 beforeEach 中通过 setL7Render 注入 mock，无需 spyOn
     maplibregl.Map.prototype.getCRS = function () {
       return getMockCRS(mapInfo.crs.name);
     };
@@ -952,12 +942,7 @@ describe('maplibregl-webmap3.0', () => {
 
   it('updateOverlayLayer', (done) => {
     const mapInfo = JSON.parse(mapstudioWebMap_L7Layers);
-    spyOn(L7, 'PointLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'LineLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'PolygonLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'HeatmapLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
-    spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
+    // L7 已在 beforeEach 中通过 setL7Render 注入 mock，无需 spyOn
     maplibregl.Map.prototype.getCRS = function () {
       return getMockCRS(mapInfo.crs.name);
     };
@@ -1112,12 +1097,7 @@ describe('maplibregl-webmap3.0', () => {
   it('label legend', (done) => {
     mbglmap.prototype.getL7Scene = maplibregl.Map.prototype.getL7Scene;
     const spyTest = spyOn(MapManagerUtil, 'default').and.callFake(mbglmap);
-    spyOn(L7, 'PointLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'LineLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'PolygonLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'HeatmapLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
-    spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
+    // L7 已在 beforeEach 中通过 setL7Render 注入 mock，无需 spyOn
     spyOn(FetchRequest, 'get').and.callFake((url) => {
       if (url.indexOf('web/config/portal.json') > -1) {
         return Promise.resolve(new Response(JSON.stringify(iportal_serviceProxy)));
@@ -1311,12 +1291,7 @@ describe('maplibregl-webmap3.0', () => {
   it('test webmap with l7layers append l7layers', (done) => {
     spyOn(MapManagerUtil, 'default').and.callFake(mbglmap);
     const mapInfo = JSON.parse(mapstudioWebMap_L7Layers);
-    spyOn(L7, 'PointLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'LineLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'PolygonLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'HeatmapLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
-    spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
+    // L7 已在 beforeEach 中通过 setL7Render 注入 mock，无需 spyOn
     spyOn(FetchRequest, 'get').and.callFake((url) => {
       if (url.indexOf('web/config/portal.json') > -1) {
         return Promise.resolve(new Response(JSON.stringify(iportal_serviceProxy)));
@@ -1392,12 +1367,7 @@ describe('maplibregl-webmap3.0', () => {
   it('toggle WebMapV3 layers visible', (done) => {
     spyOn(MapManagerUtil, 'default').and.callFake(mbglmap);
     const mapInfo = JSON.parse(mapstudioWebMap_L7Layers);
-    spyOn(L7, 'PointLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'LineLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'PolygonLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'HeatmapLayer').and.callFake(mockL7.PointLayer);
-    spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
-    spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
+    // L7 已在 beforeEach 中通过 setL7Render 注入 mock，无需 spyOn
     spyOn(FetchRequest, 'get').and.callFake((url) => {
       if (url.indexOf('web/config/portal.json') > -1) {
         return Promise.resolve(new Response(JSON.stringify(iportal_serviceProxy)));
@@ -1623,12 +1593,7 @@ describe('maplibregl-webmap3.0', () => {
       expect(mapstudioWebmap.mapId).toBe(id);
       const cleanLayersSpy = spyOn(mapstudioWebmap, 'cleanLayers').and.callThrough();
       const nextMapInfo = JSON.parse(mapstudioWebMap_L7Layers);
-      spyOn(L7, 'PointLayer').and.callFake(mockL7.PointLayer);
-      spyOn(L7, 'LineLayer').and.callFake(mockL7.PointLayer);
-      spyOn(L7, 'PolygonLayer').and.callFake(mockL7.PointLayer);
-      spyOn(L7, 'HeatmapLayer').and.callFake(mockL7.PointLayer);
-      spyOn(L7, 'Scene').and.callFake(mockL7.Scene);
-      spyOn(L7, 'Maplibre').and.callFake(mockL7.Maplibre);
+      // L7 已在 beforeEach 中通过 setL7Render 注入 mock，无需 spyOn
       mapstudioWebmap.map.addStyle = function({ sprite }) {
         expect(sprite).toEqual(nextMapInfo.sprite);
       }

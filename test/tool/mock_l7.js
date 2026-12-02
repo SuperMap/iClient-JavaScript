@@ -262,4 +262,50 @@ class Layer {
 const PointLayer = Layer;
 const GeometryLayer = Layer;
 const HeatmapLayer = Layer;
-export { PointLayer, GeometryLayer, HeatmapLayer, Scene, Mapbox, Maplibre };
+const LineLayer = Layer;
+const PolygonLayer = Layer;
+
+// 柱状/折线/饼图等图表图层通过 L7.Marker + L7.MarkerLayer 添加到场景，
+// 这里提供最小实现，避免单元测试中创建真实 DOM 标记。
+class Marker {
+  constructor(options) {
+    this.options = options || {};
+    this.lnglat = null;
+  }
+  setLnglat(lnglat) {
+    this.lnglat = lnglat;
+    return this;
+  }
+  getLnglat() {
+    return this.lnglat;
+  }
+}
+class MarkerLayer {
+  constructor() {
+    this.markers = [];
+  }
+  addMarker(marker) {
+    this.markers.push(marker);
+    return this;
+  }
+  removeMarker(marker) {
+    const index = this.markers.indexOf(marker);
+    if (index > -1) {
+      this.markers.splice(index, 1);
+    }
+    return this;
+  }
+}
+
+export {
+  PointLayer,
+  GeometryLayer,
+  HeatmapLayer,
+  LineLayer,
+  PolygonLayer,
+  Scene,
+  Mapbox,
+  Maplibre,
+  Marker,
+  MarkerLayer
+};
