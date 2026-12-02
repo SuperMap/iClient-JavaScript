@@ -174,7 +174,7 @@ function buildDatabase(database, platform, sourceData) {
   database.exec(`
     PRAGMA journal_mode = OFF;
     PRAGMA synchronous = OFF;
-    PRAGMA page_size = 4096;
+    PRAGMA page_size = 1024;
     PRAGMA user_version = 1;
     CREATE TABLE knowledge_sources (
       id INTEGER PRIMARY KEY,

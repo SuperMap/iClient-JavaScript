@@ -41,11 +41,11 @@ export function getApiSearchText(row, api) {
   return values.join(' ').toLocaleLowerCase();
 }
 
-export function getApiSearchTerms(row, searchText) {
+export function getApiSearchTerms(row, searchText, { includeHanTrigrams = true } = {}) {
   const terms = new Set(searchText.match(/[\p{L}\p{N}]+/gu) || []);
   for (const run of searchText.match(/\p{Script=Han}+/gu) || []) {
     const characters = Array.from(run);
-    for (let size = 1; size <= 3; size += 1) {
+    for (let size = 1; size <= (includeHanTrigrams ? 3 : 2); size += 1) {
       for (let index = 0; index <= characters.length - size; index += 1) {
         terms.add(characters.slice(index, index + size).join(''));
       }
