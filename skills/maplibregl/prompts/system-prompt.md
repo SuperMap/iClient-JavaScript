@@ -15,7 +15,7 @@
 
 ## 查找策略
 
-1. **优先使用 SQLite FTS5 API 检索 CLI** → 运行 `node skills/maplibregl/scripts/query-api.mjs search "<关键词>"`，或按需运行 `node skills/maplibregl/scripts/query-api.mjs get <类名> [--member <成员名>]`，获取精确的参数名、类型和返回值结构。命令只返回匹配的 API 记录；不要读取整份大型 JSDoc JSON
+1. **优先使用 SQLite FTS5 API 检索 CLI** → 在 skill 目录下运行 `node scripts/query-api.mjs search "<关键词>"`，或按需运行 `node scripts/query-api.mjs get <类名> [--member <成员名>]`，获取精确的参数名、类型和返回值结构。命令只返回匹配的 API 记录；不要读取整份大型 JSDoc JSON
 2. **补充参考 modules/ 与 MapLibreGL 示例** → 从 `modules/` 获取模板和最佳实践；再从 `examples/maplibregl/`、`src/maplibregl/` 或 `src/common/` 核实实际调用、参数和响应结构
 3. **业务规则校验** → 检查 `rules/` 下的坐标系规则、URL 格式和参数默认值
 4. **按需查阅 enhance 元数据** → 仅当功能涉及原生 MapLibre GL API、样式规范或多坐标系扩展时，定向检索 `metadata/maplibre-gl-enhance/`；不得整份读入 `index.d.ts` 或 `style-spec.json`
@@ -104,8 +104,8 @@ SDK API 索引包含全部类型及成员，通过 SQLite FTS5 API 检索 CLI �
 
 检索方式：
 
-1. **按类名或成员名**：`node skills/maplibregl/scripts/query-api.mjs get FeatureService`、`node skills/maplibregl/scripts/query-api.mjs get HeatMapLayer --member addFeatures`
-2. **按关键词/中文场景**：`node skills/maplibregl/scripts/query-api.mjs search "热力图专题图"` 或 `node skills/maplibregl/scripts/query-api.mjs search "buffer overlay interpolation"`
+1. **按类名或成员名**：`node scripts/query-api.mjs get FeatureService`、`node scripts/query-api.mjs get HeatMapLayer --member addFeatures`
+2. **按关键词/中文场景**：`node scripts/query-api.mjs search "热力图专题图"` 或 `node scripts/query-api.mjs search "buffer overlay interpolation"`
 3. **按功能**：
 
 ```
@@ -131,7 +131,7 @@ SDK API 索引包含全部类型及成员，通过 SQLite FTS5 API 检索 CLI �
 场景：用户要执行叠加分析（modules 未覆盖）：
 
 ```
-1. 用 node skills/maplibregl/scripts/query-api.mjs get GeometryOverlayAnalystParameters 或 DatasetOverlayAnalystParameters 查询参数定义
+1. 用 node scripts/query-api.mjs get GeometryOverlayAnalystParameters 或 DatasetOverlayAnalystParameters 查询参数定义
 2. 提取参数: sourceGeometry, operateGeometry, operation (CLIP/INTERSECT/UNION/ERASE)
 3. 从 examples SQLite 搜索同类 SpatialAnalystService 示例，核实调用流程和响应字段
 4. 生成代码，并按 API 索引和 HTML 示例检查参数与结果结构
