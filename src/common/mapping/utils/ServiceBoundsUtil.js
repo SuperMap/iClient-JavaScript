@@ -93,7 +93,7 @@ function toBounds(extent, epsgCode) {
   if (!isValidBounds(bounds)) {
     return undefined;
   }
-  const projection = epsgCode ? (epsgCode.indexOf('EPSG:') === 0 ? epsgCode : `EPSG:${epsgCode}`) : '';
+  const projection = epsgCode ? (String(epsgCode).indexOf('EPSG:') === 0 ? String(epsgCode) : `EPSG:${epsgCode}`) : '';
   // 非 4326 需要异步注册投影，交给 toBoundsAsync；此处仅处理已是经纬度的情况
   return !projection || projection === 'EPSG:4326' || projection === 'EPSG:4490' ? bounds.map(Number) : undefined;
 }
@@ -109,7 +109,7 @@ async function toBoundsAsync(extent, epsgCode, options = {}) {
   if (!isValidBounds(bounds)) {
     return undefined;
   }
-  const projection = epsgCode ? (epsgCode.indexOf('EPSG:') === 0 ? epsgCode : `EPSG:${epsgCode}`) : '';
+  const projection = epsgCode ? (String(epsgCode).indexOf('EPSG:') === 0 ? String(epsgCode) : `EPSG:${epsgCode}`) : '';
   if (!projection || projection === 'EPSG:4326' || projection === 'EPSG:4490') {
     return bounds.map(Number);
   }
@@ -225,12 +225,15 @@ async function getWmsBounds(url, options) {
   const text = await response.text();
   const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', isArray: () => true });
   const capabilities = parser.parse(text);
-  const root = capabilities.WMT_MS_Capabilities || capabilities.WMS_Capabilities;
+  const capabilitiesRoot = capabilities.WMT_MS_Capabilities || capabilities.WMS_Capabilities;
+  // isArray: () => true 会把根节点也包成数组，取实际Capabilities对象
+  const root = capabilitiesRoot && [].concat(capabilitiesRoot)[0];
   if (!root) {
     return undefined;
   }
   const layerNames = (getParam(url, 'layers') || '').split(',').filter(Boolean);
-  const allLayers = [].concat(root.Capability && root.Capability.Layer || []);
+  const capabilityNode = root.Capability && [].concat(root.Capability)[0];
+  const allLayers = [].concat(capabilityNode && capabilityNode.Layer || []);
   const findByName = (layers, name) => {
     for (const layer of layers) {
       if (layer && layer.Name && [].concat(layer.Name)[0] === name) {
