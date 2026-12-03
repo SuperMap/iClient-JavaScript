@@ -6,37 +6,33 @@ import { openApiDatabase } from './api-index-utils.mjs';
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const skillDir = path.resolve(scriptDir, '..');
-const projectRoot = path.resolve(skillDir, '..', '..');
-const defaultPlatform = path.basename(skillDir);
-const platforms = new Set(['mapboxgl', 'leaflet', 'openlayers', 'maplibregl', 'classic']);
+const platform = 'mapboxgl';
 const MAX_LIMIT = 50;
 const MAX_CHARS = 200000;
 
 function usage() {
   return [
     'Usage:',
-    '  node skills/leaflet/scripts/query-examples.mjs search <query> [--platform <name>] [--limit N] [--max-chars N]',
-    '  node skills/leaflet/scripts/query-examples.mjs get <source-path> [--platform <name>] [--max-chars N]',
+    '  node scripts/query-examples.mjs search <query> [--limit N] [--max-chars N]',
+    '  node scripts/query-examples.mjs get <source-path> [--max-chars N]',
     '',
     'Examples:',
-    '  node skills/leaflet/scripts/query-examples.mjs search "mapv DataSet" --platform leaflet',
-    '  node skills/leaflet/scripts/query-examples.mjs get examples/leaflet/mapVLayerQianxi.html'
+    '  node scripts/query-examples.mjs search "mapv DataSet"',
+    '  node scripts/query-examples.mjs get examples/mapboxgl/mapvQianxi.html'
   ].join('\n');
 }
 
 function parseArgs(args) {
   const [command, ...tail] = args;
   const positional = [];
-  const options = { platform: defaultPlatform, limit: 8, maxChars: 12000 };
+  const options = { limit: 8, maxChars: 12000 };
   for (let index = 0; index < tail.length; index += 1) {
     const arg = tail[index];
-    if (arg === '--platform' || arg === '--limit' || arg === '--max-chars') {
+    if (arg === '--limit' || arg === '--max-chars') {
       const value = tail[index + 1];
       if (!value || value.startsWith('--')) throw new Error(`${arg} requires a value.`);
       index += 1;
-      if (arg === '--platform') {
-        options.platform = value;
-      } else if (arg === '--limit') {
+      if (arg === '--limit') {
         options.limit = Number(value);
         if (!Number.isInteger(options.limit) || options.limit < 1 || options.limit > MAX_LIMIT) {
           throw new Error(`--limit must be an integer from 1 to ${MAX_LIMIT}.`);
@@ -52,9 +48,6 @@ function parseArgs(args) {
     } else {
       positional.push(arg);
     }
-  }
-  if (!platforms.has(options.platform)) {
-    throw new Error(`Unknown platform: ${options.platform}. Available: ${[...platforms].join(', ')}`);
   }
   return { command, positional, options };
 }
@@ -94,11 +87,8 @@ function getRelatedPluginResources(database, query, helperPath) {
   `).all(helperPath, ...matchingTokens);
 }
 
-function getDatabasePath(platform) {
-  const baseDirectory = platform === defaultPlatform
-    ? skillDir
-    : path.join(projectRoot, 'skills', platform);
-  return path.join(baseDirectory, 'assets', `iclient-${platform}-examples.sqlite`);
+function getDatabasePath() {
+  return path.join(skillDir, 'assets', `iclient-${platform}-examples.sqlite`);
 }
 
 function getContent(row, maxChars) {
@@ -197,9 +187,9 @@ async function main() {
     throw new Error('get requires exactly one source path.\n\n' + usage());
   }
 
-  const databasePath = getDatabasePath(options.platform);
+  const databasePath = getDatabasePath();
   if (!existsSync(databasePath)) {
-    throw new Error(`Examples index not found at ${databasePath}. Build it with npm run build-skills -- ${options.platform}.`);
+    throw new Error(`Examples index not found at ${databasePath}. Build it with npm run build-skills -- ${platform}.`);
   }
   const database = await openApiDatabase(databasePath);
   try {
@@ -207,7 +197,7 @@ async function main() {
       ? runSearch(database, value, options)
       : runGet(database, value, options);
     process.stdout.write(`${JSON.stringify({
-      platform: options.platform,
+      platform,
       query: value,
       ...(command === 'search'
         ? { total: result.total, returned: result.results.length, truncated: result.total > options.limit, results: result.results }

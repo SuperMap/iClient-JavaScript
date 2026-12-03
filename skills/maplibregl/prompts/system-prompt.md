@@ -39,7 +39,7 @@
 ## 查找策略
 
 0. **判定版本** → 查 `rules/version-routing.md`（默认 v6）
-1. **优先使用 SQLite FTS5 API 检索 CLI** → 运行 `node skills/maplibregl/scripts/query-api.mjs search "<关键词>"`，或按需运行 `node skills/maplibregl/scripts/query-api.mjs get <类名> [--member <成员名>]`，获取精确的参数名、类型和返回值结构。命令只返回匹配的 API 记录；不要读取整份大型 JSDoc JSON
+1. **优先使用 SQLite FTS5 API 检索 CLI** → 运行 `node scripts/query-api.mjs search "<关键词>"`，或按需运行 `node scripts/query-api.mjs get <类名> [--member <成员名>]`，获取精确的参数名、类型和返回值结构。命令只返回匹配的 API 记录；不要读取整份大型 JSDoc JSON
 2. **补充参考 modules/ 与 MapLibreGL 示例** → 从 `modules/` 获取模板和最佳实践（**模块代码默认即 v6 具名导入写法，直接复制即可**；用户明确要 v5 时按 version-routing.md 第 4 节还原全局写法）；再从 `examples/maplibregl/`、`src/maplibregl/` 或 `src/common/` 核实实际调用、参数和响应结构
 3. **业务规则校验** → 检查 `rules/` 下的版本路由、坐标系规则、URL 格式和参数默认值
 4. **按需查阅原生 API 元数据** → v6 核心原生 API 定向检索 `metadata/maplibre-gl-v6/index.d.ts`，v6 enhance 扩展/多坐标系（CRS）检索 `metadata/maplibre-gl-enhance-v6/index.d.ts`（enhance 6.14.0 类型，自包含含 CRS 类）；v5 原生或 enhance 多坐标系检索 `metadata/maplibre-gl-enhance/`（`index.d.ts` 为类型签名，`style-spec.json` 为样式规范）；均不得整份读入
@@ -171,8 +171,8 @@ SDK API 索引包含全部类型及成员，通过 SQLite FTS5 API 检索 CLI �
 
 检索方式：
 
-1. **按类名或成员名**：`node skills/maplibregl/scripts/query-api.mjs get FeatureService`、`node skills/maplibregl/scripts/query-api.mjs get HeatMapLayer --member addFeatures`
-2. **按关键词/中文场景**：`node skills/maplibregl/scripts/query-api.mjs search "热力图专题图"` 或 `node skills/maplibregl/scripts/query-api.mjs search "buffer overlay interpolation"`
+1. **按类名或成员名**：`node scripts/query-api.mjs get FeatureService`、`node scripts/query-api.mjs get HeatMapLayer --member addFeatures`
+2. **按关键词/中文场景**：`node scripts/query-api.mjs search "热力图专题图"` 或 `node scripts/query-api.mjs search "buffer overlay interpolation"`
 3. **按功能**：
 
 ```
@@ -201,7 +201,7 @@ SDK API 索引包含全部类型及成员，通过 SQLite FTS5 API 检索 CLI �
 场景：用户要执行叠加分析（modules 未覆盖）：
 
 ```
-1. 用 node skills/maplibregl/scripts/query-api.mjs get GeometryOverlayAnalystParameters 或 DatasetOverlayAnalystParameters 查询参数定义
+1. 用 node scripts/query-api.mjs get GeometryOverlayAnalystParameters 或 DatasetOverlayAnalystParameters 查询参数定义
 2. 提取参数: sourceGeometry, operateGeometry, operation (CLIP/INTERSECT/UNION/ERASE)
 3. 参考 modules/services/buffer-analysis.md 的 SpatialAnalystService 调用模式
 4. 从 examples/maplibregl/ 或源码核实调用和结果结构

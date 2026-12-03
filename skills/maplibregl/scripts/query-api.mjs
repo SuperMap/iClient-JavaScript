@@ -15,14 +15,14 @@ const STOP_WORDS = new Set([
 function usage() {
   return [
     '用法：',
-    '  node skills/maplibregl/scripts/query-api.mjs search <关键词> [--limit 数量]',
-    '  node skills/maplibregl/scripts/query-api.mjs get <类名> [--member <成员名>] [--kind <类型>] [--limit 数量]',
+    '  node scripts/query-api.mjs search <关键词> [--limit 数量]',
+    '  node scripts/query-api.mjs get <类名> [--member <成员名>] [--kind <类型>] [--limit 数量]',
     '',
     '示例：',
-    '  node skills/maplibregl/scripts/query-api.mjs search "热力图专题图"',
-    '  node skills/maplibregl/scripts/query-api.mjs search "HeatMapLayer featureWeight"',
-    '  node skills/maplibregl/scripts/query-api.mjs get HeatMapLayer --member addFeatures',
-    '  node skills/maplibregl/scripts/query-api.mjs get FeatureService --limit 10'
+    '  node scripts/query-api.mjs search "热力图专题图"',
+    '  node scripts/query-api.mjs search "HeatMapLayer featureWeight"',
+    '  node scripts/query-api.mjs get HeatMapLayer --member addFeatures',
+    '  node scripts/query-api.mjs get FeatureService --limit 10'
   ].join('\n');
 }
 
