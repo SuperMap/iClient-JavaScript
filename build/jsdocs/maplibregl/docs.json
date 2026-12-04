@@ -88,6 +88,8 @@
     "namespace": "maplibregl.supermap",
     "moduleName":"maplibregl",
     "npm": "@supermapgis/iclient-maplibregl",
-    "cdn": "https://iclient.supermap.io/dist/maplibregl/iclient-maplibregl.js"
+    "cdn": "https://iclient.supermap.io/dist/maplibregl/iclient-maplibregl.js",
+    "esmCdn": "https://iclient.supermap.io/dist/maplibregl/iclient-maplibregl.mjs",
+    "maplibreGL": "https://iclient.supermap.io/web/libs/maplibre-gl-js/6.14.0/maplibre-gl.mjs"
   }
 }
