@@ -81,6 +81,16 @@ describe('ServiceBoundsUtil', () => {
     return spyOn(FetchRequest, 'get').and.callFake(handler);
   }
 
+  let originalEpsg4548;
+
+  beforeEach(() => {
+    originalEpsg4548 = proj4.defs('EPSG:4548');
+  });
+
+  afterEach(() => {
+    proj4.defs('EPSG:4548', originalEpsg4548);
+  });
+
   function tileSource(url) {
     return { tiles: [url] };
   }
