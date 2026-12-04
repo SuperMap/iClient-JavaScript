@@ -6,12 +6,15 @@
  * - Mapbox 矢量瓦片：传入新的 tiles 数组调用 setTiles，触发瓦片重载；
  * - L7 瓦片：source 重新 setData(tileUrl) 并 reloadAll；
  * - GeoJSON：复用上图时的请求方法重新取数后 setData。
- * 刷新时由 _refresh 统一从服务端取一次最新范围挂到 target.bounds，各刷新方法在同一轮内
- * 写入 source.bounds / L7 parser.extent。来源类型取 projectInfo 的图层项（layerSourceType），
+ * 某个图层到点时，找出与其同源的全部图层一起刷新——同源不只看 sourceId（sourceId 上图时随机生成），
+ * 还按瓦片地址截出的服务地址 + 子图层（source-layer）、结构化数据 id、RestData datasetUrl 判定：
+ * bounds 每轮同源只从服务端取一次；mapbox 刷新是 source 级别的（每个 source 只执行一次），
+ * L7 每个原生图层各刷一次；GeoJSON 要素同一轮只请求一次。各刷新方法在同一轮内写入
+ * source.bounds / L7 parser.extent。来源类型取 projectInfo 的图层项（layerSourceType），
  * 数据集信息取 projectInfo.datas，服务类用瓦片地址请求。
  * 每个图层用自己的间隔刷新；地图销毁时清理全部定时器。
  */
-import { getLayerBounds } from './ServiceBoundsUtil';
+import { getLayerBounds, LAYER_SOURCE_TYPE } from './ServiceBoundsUtil';
 
 /**
  * 图层刷新类型常量。修改类型值时只需改这里的字符串，判定与分派逻辑会自动跟随。
@@ -41,6 +44,33 @@ const REFRESH_KIND_BY_SOURCE = Object.freeze({
 
 const GEOJSON_REFRESH_KINDS = [REFRESH_KIND.L7_GEOJSON, REFRESH_KIND.MAPBOX_GEOJSON];
 
+/**
+ * 从瓦片地址提取服务唯一标识（与 MapStudio LayerRefreshConfig.getTileServiceKey 保持一致）：
+ * - restjsr：.../restjsr/v1/vectortile/maps/xxx/tiles/{z}/{x}/{y}.mvt，取 /tiles/ 前
+ * - restmap 矢量：.../rest/maps/xxx/tileFeature.mvt?...，取 /tileFeature.mvt 前；
+ *   restjsr / restmap 的 tilejson 地址 .../tileFeature/vectorstyles.json?... 取 /tileFeature/ 前
+ * - restmap 栅格：.../rest/maps/xxx/tileimage.png?...，取 /tileimage. 前
+ * - WMTS RESTful：.../wmts100/{layer}/default/{tileMatrixSet}/...，截掉 /default/ 及图层段取服务 endpoint
+ * - WMTS / WMS 等 KVP：取问号 ? 前
+ */
+export function getTileServiceKey(tileUrl) {
+  const url = String(tileUrl || '').trim();
+  const markers = ['/tiles/', '/tileFeature.mvt', '/tileFeature/', '/tileimage.'];
+  for (const marker of markers) {
+    const index = url.indexOf(marker);
+    if (index >= 0) {
+      return url.slice(0, index).replace(/\/+$/, '');
+    }
+  }
+  const defaultIndex = url.indexOf('/default/');
+  if (defaultIndex >= 0) {
+    const beforeStyle = url.slice(0, defaultIndex);
+    return beforeStyle.slice(0, beforeStyle.lastIndexOf('/')).replace(/\/+$/, '');
+  }
+  const queryIndex = url.indexOf('?');
+  return (queryIndex >= 0 ? url.slice(0, queryIndex) : url).replace(/\/+$/, '');
+}
+
 export class LayerRefreshManager {
   constructor({ map, layers, sources, options, l7LayerUtil, descriptors, projectInfo, baseProjection, webMapService } = {}) {
     this.map = map;
@@ -60,6 +90,8 @@ export class LayerRefreshManager {
     this.sourceBoundsInfo = {};
     // sourceId -> 原始要素 descriptor（上图前保存，上图后 source.data 已被替换为 FeatureCollection）
     this.descriptors = descriptors || {};
+    // sourceId -> 来源键（数据 id / datasetUrl / 服务地址），start 时启用缓存
+    this.sourceKeysCache = {};
     // 每项为 { layerId, sourceId, kind, intervalMs, timer }
     this.entries = [];
     this.destroyed = false;
@@ -84,7 +116,9 @@ export class LayerRefreshManager {
     infoLayer = infoLayer || {};
     return {
       layerSourceType: infoLayer.layerSourceType,
-      msDatasetId: infoLayer.msDatasetId || infoLayer.relationMsDatasetId || mapStudio.msDatasetId
+      msDatasetId: infoLayer.msDatasetId || infoLayer.relationMsDatasetId || mapStudio.msDatasetId,
+      // 服务子图层标识：WMS/WMTS 等在 projectInfo（serviceLayerId）上；矢量瓦片渲染图层带 source-layer（二者通常一致）
+      serviceLayerId: infoLayer.serviceLayerId || layer['source-layer']
     };
   }
 
@@ -162,6 +196,155 @@ export class LayerRefreshManager {
     }
   }
 
+  /** 从 projectInfo.datas 中按 msDatasetId 找到数据集所在数据源 */
+  _findDataset(msDatasetId) {
+    if (!msDatasetId || !Array.isArray(this.datas)) {
+      return undefined;
+    }
+    for (const data of this.datas) {
+      const datasets = data && data.datasets;
+      if (!Array.isArray(datasets)) {
+        continue;
+      }
+      const dataset = datasets.find((item) => item && item.msDatasetId === msDatasetId);
+      if (dataset) {
+        return { data, dataset };
+      }
+    }
+    return undefined;
+  }
+
+  /** 结构化数据的 iPortal 数据 id：projectInfo.datas 上 datasetId（兼容 id） */
+  _getStructDataId(msDatasetId) {
+    const found = this._findDataset(msDatasetId);
+    return found ? found.dataset.datasetId || found.dataset.id : undefined;
+  }
+
+  /**
+   * RestData 数据集地址，按 projectInfo.datas 的 data.url + datasetName 规范化为
+   * .../rest/data/datasources/{数据源名}/datasets/{数据集名}（data.url 可能带 datasources/name/ 段）。
+   * 与 mvt 瓦片 {datasetUrl}/tileFeature.mvt 截出的地址、descriptor 拼法保持一致。
+   */
+  _getRestDatasetUrlByDatas(msDatasetId) {
+    const found = this._findDataset(msDatasetId);
+    if (!found || !found.data.url || !found.dataset.datasetName) {
+      return undefined;
+    }
+    const segments = found.data.url.split('/datasources/');
+    if (segments.length < 2) {
+      return undefined;
+    }
+    const dataSourceName = segments[1].replace(/^name\//, '').replace(/\/+$/, '');
+    const base = segments[0].replace(/\/+$/, '');
+    return `${base}/datasources/${dataSourceName}/datasets/${found.dataset.datasetName}`;
+  }
+
+  /**
+   * 由 rest-data descriptor 拼出数据集地址，与上图取数逻辑一致：
+   * {url 去掉 featureResults 段}datasources/{dataSourceName}/datasets/{datasetName}
+   */
+  _getRestDatasetUrl(descriptor) {
+    const { url, dataSourceName, datasetName } = descriptor || {};
+    if (!url || !dataSourceName || !datasetName) {
+      return undefined;
+    }
+    return `${url.split('featureResults')[0]}datasources/${dataSourceName}/datasets/${datasetName}`;
+  }
+
+  /**
+   * 计算一个 mapbox source 的全部来源键，按 projectInfo 的 layerSourceType 区分：
+   * - Data（结构化数据）：data:{iPortal 数据 id}；
+   * - DataService（RestData）：restdata:{数据集地址}；
+   * - 其它地图服务（restmap / restjsr / wmts / wms 等）：service:{瓦片地址截出的服务地址}?layer={子图层}，
+   *   子图层取 projectInfo.serviceLayerId / 渲染图层 source-layer；取不到时退化为服务地址
+   *   （同一 WMS/WMTS 端点下不同子图层各是一个 source，范围不能互相共享）。
+   * 数据集身份取不到时用上图 descriptor 兜底；同一数据的 geojson 与 mvt 渲染键一致，能一起刷新。
+   */
+  _getSourceKeys(sourceId) {
+    if (this.sourceKeysCache && this.sourceKeysCache[sourceId]) {
+      return this.sourceKeysCache[sourceId];
+    }
+    const keys = [];
+    const push = (key) => {
+      if (key && !keys.includes(key)) {
+        keys.push(key);
+      }
+    };
+    const info = this.sourceBoundsInfo[sourceId] || {};
+    const descriptor = this.descriptors[sourceId];
+
+    if (info.layerSourceType === LAYER_SOURCE_TYPE.DATA) {
+      push(`data:${this._getStructDataId(info.msDatasetId) || (descriptor && descriptor.dataId) || ''}`);
+    } else if (info.layerSourceType === LAYER_SOURCE_TYPE.DATA_SERVICE) {
+      const datasetUrl = this._getRestDatasetUrlByDatas(info.msDatasetId) || this._getRestDatasetUrl(descriptor);
+      push(datasetUrl ? `restdata:${datasetUrl}` : '');
+    }
+
+    // 有数据集身份即可，不再叠加瓦片服务键（瓦片地址也是同一 id / datasetUrl 派生的）
+    if (!keys.length) {
+      if (descriptor && descriptor.type === 'supermap-structured-data' && descriptor.dataId) {
+        push(`data:${descriptor.dataId}`);
+      } else if (descriptor && descriptor.type === 'supermap-rest-data') {
+        const datasetUrl = this._getRestDatasetUrl(descriptor);
+        if (datasetUrl) {
+          push(`restdata:${datasetUrl}`);
+        }
+      }
+      const source = this.sources[sourceId];
+      const tileUrls = [];
+      if (source && Array.isArray(source.tiles)) {
+        source.tiles.forEach((item) => {
+          if (typeof item === 'string') {
+            tileUrls.push(item);
+          }
+        });
+      }
+      if (source && typeof source.url === 'string') {
+        tileUrls.push(source.url);
+      }
+      const sourceLayer = info.serviceLayerId;
+      tileUrls.forEach((tileUrl) => {
+        const address = getTileServiceKey(tileUrl);
+        // 服务地址截掉了 query（WMS LAYERS / WMTS layer 参数）和 RESTful 路径中的图层段，用 source-layer 补回子图层身份
+        push(sourceLayer ? `service:${address}?layer=${sourceLayer}` : `service:${address}`);
+      });
+    }
+
+    if (this.sourceKeysCache) {
+      this.sourceKeysCache[sourceId] = keys;
+    }
+    return keys;
+  }
+
+  /** 两个 source 是否同源：id 相同，或来源键（数据 id / datasetUrl / 服务地址+子图层）有交集 */
+  _isSameSource(sourceId, otherSourceId) {
+    if (sourceId === otherSourceId) {
+      return true;
+    }
+    const keys = this._getSourceKeys(sourceId);
+    if (!keys.length) {
+      return false;
+    }
+    return keys.some((key) => this._getSourceKeys(otherSourceId).includes(key));
+  }
+
+  /**
+   * 按 source 收集来源信息（layerSourceType / msDatasetId / serviceLayerId）。
+   * 同一 source 的任一图层携带即可——配了刷新间隔的图层本身可能没有这些信息，
+   * 但同 source 的其它图层（含未配间隔的）可能有。首个取到来源类型的图层胜出。
+   */
+  _collectSourceBoundsInfo() {
+    this.sourceBoundsInfo = {};
+    this.layers.forEach((layer) => {
+      const sourceId = layer && layer.source;
+      if (!sourceId || (this.sourceBoundsInfo[sourceId] && this.sourceBoundsInfo[sourceId].layerSourceType)) {
+        return;
+      }
+      const { layerSourceType, msDatasetId, serviceLayerId } = this._getSourceInfo(layer);
+      this.sourceBoundsInfo[sourceId] = { layerSourceType, msDatasetId, serviceLayerId };
+    });
+  }
+
   /**
    * 收集需要自动刷新的图层，每个图层用自己的 refreshInterval。
    */
@@ -185,8 +368,6 @@ export class LayerRefreshManager {
       if (GEOJSON_REFRESH_KINDS.includes(kind) && !this.descriptors[sourceId]) {
         return;
       }
-      const { layerSourceType, msDatasetId } = this._getSourceInfo(layer);
-      this.sourceBoundsInfo[sourceId] = { layerSourceType, msDatasetId };
       targets.push({
         layerId: layer.id,
         sourceId,
@@ -209,6 +390,8 @@ export class LayerRefreshManager {
 
   start() {
     this.stop();
+    this.sourceKeysCache = {};
+    this._collectSourceBoundsInfo();
     this._collectTargets().forEach((target) => {
       target.timer = setInterval(() => {
         if (!this.destroyed) {
@@ -230,34 +413,100 @@ export class LayerRefreshManager {
   }
 
   /**
-   * 刷新入口：先统一取一次服务端最新范围挂到 target.bounds，
-   * 各刷新方法用同一个 target 一次性完成瓦片/要素与范围的更新。
+   * 数据集身份键（data: / restdata:）：同一数据集的 geojson / mvt 等不同 source 范围一致，可跨 source 共享。
+   */
+  _getIdentityKey(sourceId) {
+    return (this._getSourceKeys(sourceId) || []).find(
+      (key) => key.indexOf('data:') === 0 || key.indexOf('restdata:') === 0
+    );
+  }
+
+  /**
+   * 一轮内按来源键取 bounds 并缓存：同源（同一数据集，或同一服务的同一子图层）的不同 source
+   * 只请求一次。服务键带 source-layer 后缀，同一 WMS/WMTS 端点下不同子图层不会互相共享。
+   */
+  _getBoundsForSource(sourceId, cycle) {
+    const cacheKey = (this._getSourceKeys(sourceId) || [])[0] || `source:${sourceId}`;
+    let promise = cycle.bounds.get(cacheKey);
+    if (!promise) {
+      promise = Promise.resolve(this._getRefreshBounds(sourceId));
+      cycle.bounds.set(cacheKey, promise);
+    }
+    return promise;
+  }
+
+  /**
+   * 刷新入口：找出与 target 同源（sourceId 相同，或瓦片地址 / 数据 id / datasetUrl 相同）的全部图层，
+   * 逐个按其渲染引擎与 source.type 刷新。bounds 与要素一轮内同源只请求一次；
+   * mapbox 每个 source 只刷一次，L7 按原生图层各刷一次。
    */
   async _refresh(target) {
-    target.bounds = await this._getRefreshBounds(target.sourceId);
+    const cycle = { bounds: new Map(), features: new Map(), dispatched: new Set() };
     try {
-      switch (target.kind) {
-        case REFRESH_KIND.L7_RASTER_TILES:
-        case REFRESH_KIND.L7_VECTOR_TILES:
-          this._refreshL7Tiles(target);
-          break;
-        case REFRESH_KIND.MAPBOX_RASTER_TILES:
-          this._repaintMapboxRasterTilesSource(this.map, target);
-          break;
-        case REFRESH_KIND.MAPBOX_VECTOR_TILES:
-          this._repaintMapboxVectorTilesSource(this.map, target);
-          break;
-        case REFRESH_KIND.L7_GEOJSON:
-          await this._refreshL7GeoJSON(target);
-          break;
-        case REFRESH_KIND.MAPBOX_GEOJSON:
-          await this._refreshMapboxGeoJSON(target);
-          break;
-        default:
-          break;
+      const relatedLayers = this.layers.filter(
+        (layer) => layer && layer.source && this._isSameSource(target.sourceId, layer.source)
+      );
+      if (!relatedLayers.length) {
+        // 图层列表里找不到同源图层时（理论上不会；也兼容直接调用 _refresh 的场景）
+        target.bounds = await this._getBoundsForSource(target.sourceId, cycle);
+        this._dispatchRefresh(target, cycle);
+        return;
+      }
+      for (const layer of relatedLayers) {
+        const sourceId = layer.source;
+        const kind = this._getRefreshKind(this.sources[sourceId], layer);
+        if (!kind) {
+          continue;
+        }
+        const bounds = await this._getBoundsForSource(sourceId, cycle);
+        this._dispatchRefresh({ sourceId, layerId: layer.id, kind, bounds }, cycle);
       }
     } catch (error) {
       console.error('refresh layer failed', target.layerId, error);
+    }
+  }
+
+  /**
+   * 按刷新类型执行一次刷新，并在一轮内去重：
+   * mapbox 任务按 sourceId 只执行一次（同源的不同 source 各自刷一次）；L7 任务按原生图层 id 只执行一次。
+   */
+  _dispatchRefresh(target, cycle) {
+    const markOnce = (key) => {
+      if (cycle.dispatched.has(key)) {
+        return false;
+      }
+      cycle.dispatched.add(key);
+      return true;
+    };
+    switch (target.kind) {
+      case REFRESH_KIND.L7_RASTER_TILES:
+      case REFRESH_KIND.L7_VECTOR_TILES:
+        if (markOnce(`l7-tiles:${target.layerId}`)) {
+          this._refreshL7Tiles(target);
+        }
+        break;
+      case REFRESH_KIND.MAPBOX_RASTER_TILES:
+        if (markOnce(`${REFRESH_KIND.MAPBOX_RASTER_TILES}:${target.sourceId}`)) {
+          this._repaintMapboxRasterTilesSource(this.map, target);
+        }
+        break;
+      case REFRESH_KIND.MAPBOX_VECTOR_TILES:
+        if (markOnce(`${REFRESH_KIND.MAPBOX_VECTOR_TILES}:${target.sourceId}`)) {
+          this._repaintMapboxVectorTilesSource(this.map, target);
+        }
+        break;
+      case REFRESH_KIND.L7_GEOJSON:
+        if (markOnce(`l7-geojson:${target.layerId}`)) {
+          this._refreshL7GeoJSON(target, cycle);
+        }
+        break;
+      case REFRESH_KIND.MAPBOX_GEOJSON:
+        if (markOnce(`${REFRESH_KIND.MAPBOX_GEOJSON}:${target.sourceId}`)) {
+          this._refreshMapboxGeoJSON(target, cycle);
+        }
+        break;
+      default:
+        break;
     }
   }
 
@@ -328,9 +577,26 @@ export class LayerRefreshManager {
   }
 
   /**
+   * 同一轮内同一数据集的 GeoJSON 要素只请求一次：同源的不同 source 条目、mapbox 与多个 L7 图层
+   * 共用同一个 Promise（优先按数据 id / datasetUrl 缓存）。
+   * 不传 cycle（单个 handler 被直接调用）时行为与原来一致，每次都重新请求。
+   */
+  _fetchFeatures(sourceId, descriptor, cycle) {
+    const cacheKey = this._getIdentityKey(sourceId) || `geojson:${sourceId}`;
+    let promise = cycle && cycle.features.get(cacheKey);
+    if (!promise) {
+      promise = Promise.resolve(this.l7LayerUtil.getFeaturesByWebMap(descriptor, this._featureOptions()));
+      if (cycle) {
+        cycle.features.set(cacheKey, promise);
+      }
+    }
+    return promise;
+  }
+
+  /**
    * L7 GeoJSON 源刷新：复用上图时的请求方法重新取数后 setData。
    */
-  async _refreshL7GeoJSON(target) {
+  async _refreshL7GeoJSON(target, cycle) {
     const l7Layer = this._getL7Layer(target);
     if (!l7Layer) {
       return;
@@ -340,7 +606,7 @@ export class LayerRefreshManager {
       return;
     }
     try {
-      const featureCollection = await this.l7LayerUtil.getFeaturesByWebMap(descriptor, this._featureOptions());
+      const featureCollection = await this._fetchFeatures(target.sourceId, descriptor, cycle);
       if (featureCollection) {
         const source = l7Layer.getSource && l7Layer.getSource();
         if (target.bounds && source && source.parser) {
@@ -357,13 +623,13 @@ export class LayerRefreshManager {
   /**
    * Mapbox GeoJSON 源刷新：复用上图时的请求方法重新取数后写回 source。
    */
-  async _refreshMapboxGeoJSON(target) {
+  async _refreshMapboxGeoJSON(target, cycle) {
     const descriptor = this.descriptors[target.sourceId];
     if (!descriptor || !this.l7LayerUtil.getFeaturesByWebMap) {
       return;
     }
     try {
-      const featureCollection = await this.l7LayerUtil.getFeaturesByWebMap(descriptor, this._featureOptions());
+      const featureCollection = await this._fetchFeatures(target.sourceId, descriptor, cycle);
       const source = this.map.getSource(target.sourceId);
       if (source && typeof source.setData === 'function' && featureCollection) {
         this._applyMapboxSourceBounds(source, target.bounds);

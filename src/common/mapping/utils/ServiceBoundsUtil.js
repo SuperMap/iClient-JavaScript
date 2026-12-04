@@ -307,7 +307,9 @@ function isZxyTileUrl(url) {
 }
 
 /**
- * restMap / restjsr：请求地图信息 json 取 bounds / projection。
+ * restMap / restjsr：请求地图信息 json 取 bounds / prjCoordSys。
+ * 坐标系在 prjCoordSys.epsgCode（数值或字符串），统一经 toBoundsAsync 转到 4326；
+ * 读不到时才兼容个别版本顶层 projection 字段，避免把投影坐标（如 3857 米制 bounds）当成经纬度。
  */
 async function getMapServiceBounds(url, options) {
   const match = url.pathname.match(/^(.*\/rest\/maps\/[^/]+)\//) ||
@@ -317,7 +319,9 @@ async function getMapServiceBounds(url, options) {
   }
   const jsonUrl = Util.urlAppend(`${url.origin}${match[1]}.json`, getParam(url, 'token') ? `token=${getParam(url, 'token')}` : '');
   const info = await getJson(jsonUrl, options);
-  return toBoundsAsync(info && info.bounds, info && info.projection, options);
+  const prjCoordSys = info && info.prjCoordSys;
+  const epsgCode = prjCoordSys && (prjCoordSys.epsgCode != null ? prjCoordSys.epsgCode : prjCoordSys.epsg);
+  return toBoundsAsync(info && info.bounds, epsgCode != null ? epsgCode : (info && info.projection), options);
 }
 
 /**

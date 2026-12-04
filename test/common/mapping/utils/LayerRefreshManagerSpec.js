@@ -1,4 +1,4 @@
-import { LayerRefreshManager, REFRESH_KIND } from '../../../../src/common/mapping/utils/LayerRefreshManager';
+import { LayerRefreshManager, REFRESH_KIND, getTileServiceKey } from '../../../../src/common/mapping/utils/LayerRefreshManager';
 
 describe('LayerRefreshManager', () => {
   let manager;
@@ -10,14 +10,15 @@ describe('LayerRefreshManager', () => {
     };
   }
 
-  function createManager({ map, layers = [], sources = {}, options = {}, descriptors = {}, util } = {}) {
+  function createManager({ map, layers = [], sources = {}, options = {}, descriptors = {}, util, projectInfo } = {}) {
     manager = new LayerRefreshManager({
       map: map || {},
       layers,
       sources,
       options,
       l7LayerUtil: util || createUtil(),
-      descriptors
+      descriptors,
+      projectInfo
     });
     return manager;
   }
@@ -45,6 +46,26 @@ describe('LayerRefreshManager', () => {
         L7_GEOJSON: 'l7-geojson',
         MAPBOX_GEOJSON: 'mapbox-geojson'
       });
+    });
+  });
+
+  describe('getTileServiceKey', () => {
+    it('should strip restjsr / restmap tile suffixes and queries', () => {
+      expect(getTileServiceKey('http://h/map/restjsr/v1/vectortile/maps/World/tiles/{z}/{x}/{y}.mvt'))
+        .toBe('http://h/map/restjsr/v1/vectortile/maps/World');
+      expect(getTileServiceKey('http://h/map/rest/maps/World/tileFeature.mvt?returnAttributes=true'))
+        .toBe('http://h/map/rest/maps/World');
+      expect(getTileServiceKey('http://h/map/rest/maps/World/tileFeature/vectorstyles.json?type=MapBox_GL'))
+        .toBe('http://h/map/rest/maps/World');
+      expect(getTileServiceKey('http://h/map/rest/maps/World/tileimage.png?transparent=true'))
+        .toBe('http://h/map/rest/maps/World');
+    });
+
+    it('should cut the layer segment for WMTS RESTful urls and strip the query for KVP urls', () => {
+      expect(getTileServiceKey('http://h/iserver/services/wmts100/wmts100/World/default/ChinaPublicServices_mercator/{z}/{y}/{x}.png'))
+        .toBe('http://h/iserver/services/wmts100/wmts100');
+      expect(getTileServiceKey('http://h/wmts100?SERVICE=WMTS&REQUEST=GetTile&layer=World'))
+        .toBe('http://h/wmts100');
     });
   });
 
@@ -152,6 +173,132 @@ describe('LayerRefreshManager', () => {
     });
   });
 
+  describe('_getSourceKeys / _isSameSource', () => {
+    it('should append the render layer source-layer to the service key', () => {
+      const instance = createManager({
+        layers: [{ id: 'a', source: 's1', 'source-layer': 'LayerA' }],
+        sources: { s1: { type: 'raster', tiles: ['http://h/wms?LAYERS=LayerA'] } }
+      });
+      instance._collectSourceBoundsInfo();
+      expect(instance._getSourceKeys('s1')).toEqual(['service:http://h/wms?layer=LayerA']);
+    });
+
+    it('should read serviceLayerId from projectInfo layers or catalogs', () => {
+      const fromProjectLayer = createManager({
+        layers: [{ id: 'a', source: 's1' }],
+        sources: { s1: { type: 'raster', tiles: ['http://h/wms'] } },
+        projectInfo: { layers: [{ id: 'a', serviceLayerId: 'CatLayer' }] }
+      });
+      fromProjectLayer._collectSourceBoundsInfo();
+      expect(fromProjectLayer._getSourceKeys('s1')).toEqual(['service:http://h/wms?layer=CatLayer']);
+
+      const fromCatalog = createManager({
+        layers: [{ id: 'a', source: 's2' }],
+        sources: { s2: { type: 'raster', tiles: ['http://h/wmts100/L/default/EPSG:3857/{z}/{y}/{x}.png'] } },
+        projectInfo: { catalogs: [{ catalogType: 'layer', id: 'cat', layersContent: ['a'], serviceLayerId: 'L' }] }
+      });
+      fromCatalog._collectSourceBoundsInfo();
+      expect(fromCatalog._getSourceKeys('s2')).toEqual(['service:http://h/wmts100?layer=L']);
+    });
+
+    it('should degrade to the plain service address without a sub-layer identity', () => {
+      const instance = createManager({
+        layers: [{ id: 'a', source: 's1' }],
+        sources: { s1: { type: 'raster', tiles: ['http://h/wms?LAYERS=A'] } }
+      });
+      instance._collectSourceBoundsInfo();
+      expect(instance._getSourceKeys('s1')).toEqual(['service:http://h/wms']);
+    });
+
+    it('should group duplicate sources of one sub-layer, but not different sub-layers of one endpoint', () => {
+      const instance = createManager({
+        layers: [
+          { id: 'a1', source: 'sA1', 'source-layer': 'A' },
+          { id: 'a2', source: 'sA2', 'source-layer': 'A' },
+          { id: 'b1', source: 'sB1', 'source-layer': 'B' }
+        ],
+        sources: {
+          sA1: { type: 'raster', tiles: ['http://h/wms?LAYERS=A'] },
+          sA2: { type: 'raster', tiles: ['http://h/wms?LAYERS=A&t=2'] },
+          sB1: { type: 'raster', tiles: ['http://h/wms?LAYERS=B'] }
+        }
+      });
+      instance._collectSourceBoundsInfo();
+
+      expect(instance._isSameSource('sA1', 'sA2')).toBe(true);
+      expect(instance._isSameSource('sA1', 'sB1')).toBe(false);
+    });
+
+    it('should still match duplicate sources by service address when no sub-layer identity exists', () => {
+      const instance = createManager({
+        layers: [{ id: 'a1', source: 's1' }, { id: 'a2', source: 's2' }],
+        sources: {
+          s1: { type: 'raster', tiles: ['http://h/rest/maps/World/tileimage.png?t=1'] },
+          s2: { type: 'raster', tiles: ['http://h/rest/maps/World/tileimage.png?t=2'] }
+        }
+      });
+      instance._collectSourceBoundsInfo();
+      expect(instance._isSameSource('s1', 's2')).toBe(true);
+    });
+  });
+
+  describe('same-source refresh cycle', () => {
+    function setupCycleManager() {
+      const instance = createManager({
+        layers: [
+          { id: 'a1', source: 'sA1', 'source-layer': 'A' },
+          { id: 'a2', source: 'sA2', 'source-layer': 'A' },
+          { id: 'b1', source: 'sB1', 'source-layer': 'B' }
+        ],
+        sources: {
+          sA1: { type: 'raster', tiles: ['http://h/wms?LAYERS=A'] },
+          sA2: { type: 'raster', tiles: ['http://h/wms?LAYERS=A&t=2'] },
+          sB1: { type: 'raster', tiles: ['http://h/wms?LAYERS=B'] }
+        }
+      });
+      instance._collectSourceBoundsInfo();
+      return instance;
+    }
+
+    function newCycle() {
+      return { bounds: new Map(), features: new Map(), dispatched: new Set() };
+    }
+
+    it('should request bounds once for duplicate sources of the same service sub-layer', async () => {
+      const instance = setupCycleManager();
+      const getBounds = spyOn(instance, '_getRefreshBounds').and.resolveTo([1, 2, 3, 4]);
+      const cycle = newCycle();
+
+      await instance._getBoundsForSource('sA1', cycle);
+      await instance._getBoundsForSource('sA2', cycle);
+
+      expect(getBounds).toHaveBeenCalledTimes(1);
+    });
+
+    it('should request bounds separately for different sub-layers of the same endpoint', async () => {
+      const instance = setupCycleManager();
+      const getBounds = spyOn(instance, '_getRefreshBounds').and.resolveTo([1, 2, 3, 4]);
+      const cycle = newCycle();
+
+      await instance._getBoundsForSource('sA1', cycle);
+      await instance._getBoundsForSource('sB1', cycle);
+
+      expect(getBounds).toHaveBeenCalledTimes(2);
+    });
+
+    it('should fan out only to the same service sub-layer and give duplicates the shared bounds', async () => {
+      const instance = setupCycleManager();
+      spyOn(instance, '_getRefreshBounds').and.callFake((sourceId) => Promise.resolve(`bounds-${sourceId}`));
+      const repaint = spyOn(instance, '_repaintMapboxRasterTilesSource');
+
+      await instance._refresh({ sourceId: 'sA1', layerId: 'a1', kind: REFRESH_KIND.MAPBOX_RASTER_TILES });
+
+      const targets = repaint.calls.allArgs().map(([, target]) => target);
+      expect(targets.map((target) => target.sourceId)).toEqual(['sA1', 'sA2']);
+      expect(targets.every((target) => target.bounds === 'bounds-sA1')).toBe(true);
+    });
+  });
+
   describe('start / stop / destroy', () => {
     it('should schedule one timer per target and clear them on stop', () => {
       jasmine.clock().install();
@@ -242,7 +389,15 @@ describe('LayerRefreshManager', () => {
       for (const [kind, handler] of cases) {
         const target = { kind, sourceId: 's1', layerId: 'l1' };
         await instance._refresh(target);
-        const expectedArgs = handler.startsWith('_repaint') ? [map, target] : [target];
+        let expectedArgs;
+        if (handler.startsWith('_repaint')) {
+          expectedArgs = [map, target];
+        } else if (/GeoJSON$/.test(handler)) {
+          // GeoJSON 刷新在一轮内共享要素 Promise，第二个参数为 cycle
+          expectedArgs = [target, jasmine.any(Object)];
+        } else {
+          expectedArgs = [target];
+        }
         expect(handlers[handler]).toHaveBeenCalledWith(...expectedArgs);
         expect(target.bounds).toEqual([1, 2, 3, 4]);
       }
