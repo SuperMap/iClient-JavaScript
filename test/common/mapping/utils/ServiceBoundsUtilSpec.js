@@ -393,7 +393,8 @@ describe('ServiceBoundsUtil', () => {
       it('should read rest map info and return bounds as an object', async () => {
         const fetchSpy = mockFetch(() => jsonResponse({
           bounds: { left: 10, bottom: 20, right: 30, top: 40 },
-          projection: 'EPSG:4490'
+          // 真实地图信息 json 的坐标系在 prjCoordSys.epsgCode（可能是数值）
+          prjCoordSys: { epsgCode: 4490 }
         }));
 
         const bounds = await getLayerBounds({
@@ -408,7 +409,7 @@ describe('ServiceBoundsUtil', () => {
       it('should read restjsr vector tile map info', async () => {
         const fetchSpy = mockFetch(() => jsonResponse({
           bounds: [10, 20, 30, 40],
-          projection: 'EPSG:4326'
+          prjCoordSys: { epsgCode: 4326 }
         }));
 
         const bounds = await getLayerBounds({
@@ -418,6 +419,52 @@ describe('ServiceBoundsUtil', () => {
 
         expect(bounds).toEqual([10, 20, 30, 40]);
         expect(fetchSpy.calls.mostRecent().args[0]).toBe('http://example.com/iserver/restjsr/v1/vectortile/maps/China.json');
+      });
+
+      it('should transform projected rest map bounds (e.g. EPSG:3857 meters) to 4326', async () => {
+        mockFetch(() => jsonResponse({
+          bounds: [12500000, 3000000, 13000000, 3500000],
+          prjCoordSys: { epsgCode: 3857 }
+        }));
+
+        const bounds = await getLayerBounds({
+          layerSourceType: LAYER_SOURCE_TYPE.TILE,
+          source: tileSource('http://example.com/iserver/rest/maps/China/tileimage.png'),
+          options: { proj4 }
+        });
+
+        const leftBottom = proj4('EPSG:3857', 'EPSG:4326', [12500000, 3000000]);
+        const rightTop = proj4('EPSG:3857', 'EPSG:4326', [13000000, 3500000]);
+        expect(bounds[0]).toBeCloseTo(leftBottom[0], 6);
+        expect(bounds[1]).toBeCloseTo(leftBottom[1], 6);
+        expect(bounds[2]).toBeCloseTo(rightTop[0], 6);
+        expect(bounds[3]).toBeCloseTo(rightTop[1], 6);
+        // 必须落在经纬度范围内，不能把米制坐标原样返回
+        expect(bounds[0]).toBeGreaterThan(-180);
+        expect(bounds[2]).toBeLessThan(180);
+      });
+
+      it('should accept a string epsgCode and fall back to the top-level projection field', async () => {
+        const fetchSpy = mockFetch(() => jsonResponse({
+          bounds: [10, 20, 30, 40],
+          prjCoordSys: { epsgCode: '4326' }
+        }));
+
+        const stringCode = await getLayerBounds({
+          layerSourceType: LAYER_SOURCE_TYPE.TILE,
+          source: tileSource('http://example.com/iserver/rest/maps/StrCode/tileimage.png')
+        });
+        expect(stringCode).toEqual([10, 20, 30, 40]);
+
+        fetchSpy.and.callFake(() => jsonResponse({
+          bounds: [10, 20, 30, 40],
+          projection: 'EPSG:4326'
+        }));
+        const fallback = await getLayerBounds({
+          layerSourceType: LAYER_SOURCE_TYPE.TILE,
+          source: tileSource('http://example.com/iserver/rest/maps/OldField/tileimage.png')
+        });
+        expect(fallback).toEqual([10, 20, 30, 40]);
       });
 
       it('should return undefined for a rest url that is not a map service', async () => {
