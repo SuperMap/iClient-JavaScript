@@ -1,6 +1,9 @@
 ---
 name: 超图云GIS网络客户端（SuperMap iClient for Leaflet）二次开发助手
 description: 超图云GIS网络客户端（SuperMap iClient JavaScript for Leaflet）二次开发助手，集成 12 类 SuperMap iClient JavaScript for Leaflet 提供的 GIS 开发技能：iServer、iPortal、Online、iManager、Elasticsearch、可视化、动态标绘、客户端分析、控件、组件、OGC、互联网地图。支持自然语言转换为 SQLite 检索命令执行。运行环境：Node.js 22.5.0+。
+license: Apache-2.0
+metadata:
+  author: SuperMap
 ---
 
 # SuperMap iClient for Leaflet Skills
@@ -122,3 +125,7 @@ skills/leaflet/
 - **只描述 Leaflet 支持的行为**：不要生成 `map.on('load')`、`addSource`、`addLayer`、MapboxGL 样式 JSON 或 bbox 占位符。
 - **错误显式处理**：异步服务调用应为 Promise 增加 `.catch()` 或使用 `try/catch`，不要吞掉请求错误。
 - **CDN 固定版本**：Leaflet 核心固定 `1.9.4`；iClient 使用 `dist/leaflet/iclient-leaflet-es6.min.js` 与配套 CSS。
+
+## 许可
+Copyright© 2000 SuperMap Software Co.Ltd. All rights reserved.
+许可：Apache-2.0，完整条款见 [LICENSE.txt](LICENSE.txt)。
