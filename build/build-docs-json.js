@@ -6,6 +6,7 @@ const docsDir = path.join(__dirname, '..', 'docs-json');
 const projectRoot = path.resolve(__dirname, '..');
 
 const platforms = ['mapboxgl', 'leaflet', 'openlayers', 'maplibregl', 'classic'];
+const excludedFiles = ['UGCWasmAll.json', 'CartoCSS.json'];
 
 const jsdocScript = path.join(__dirname, '..', 'node_modules', 'jsdoc', 'jsdoc.js');
 const jsdocCompat = path.join(__dirname, 'jsdoc-node-compat.cjs');
@@ -151,6 +152,7 @@ function buildJson(platform) {
         if (!baseName || baseName === '-') {return;}
         
         const fileName = baseName + '.json';
+        if (excludedFiles.includes(fileName)) {return;}
         
         const outputPath = path.join(outputDir, fileName);
         fs.writeFileSync(outputPath, JSON.stringify(fileDocs, null, 2));
