@@ -3,6 +3,7 @@ import { SeiPoseTimeline as MapboxTimeline } from '../../../src/mapboxgl/mapping
 import { SeiHlsSource, SEI_HLS_EVENTS } from '../../../src/common/overlay/video/SeiHlsSource';
 import { SeiHlsSource as MapboxSource } from '../../../src/mapboxgl/mapping/utils/SeiHlsSource';
 import { parseSeiSample } from '../../../src/common/overlay/video/seiParser';
+import { resolveCameraPose } from '../../../src/common/overlay/video/VideoMapUtil';
 import mapboxParser from '../../../src/mapboxgl/mapping/utils/seiParser';
 import { VideoSei } from '../../../src/common/overlay/video/VideoSei';
 import Hls from 'hls.js';
@@ -61,6 +62,33 @@ describe('common video SEI modules', () => {
         timeline.ingest({ frag: { sn: 1, start: 20, duration: 1 }, samples: [sample(1800000), sample(1809000)] });
         expect(timeline.poses()[2].time).toBe(20);
         expect(timeline.poses()[3].time).toBeCloseTo(20.1, 6);
+    });
+
+    it('converts each sample PTS once and preserves its timeline timestamp', () => {
+        const timeline = new SeiPoseTimeline();
+        const valueOf = jasmine.createSpy('PTS valueOf').and.returnValue(0.25);
+        const pts = { valueOf };
+        const added = timeline.ingest({
+            frag: { sn: 2, start: 0, duration: 1 },
+            samples: [{ pts, userData: JSON.stringify(pose) }]
+        });
+        expect(valueOf).toHaveBeenCalledTimes(1);
+        expect(added[0].time).toBe(0.25);
+    });
+
+    it('keeps interpolation and fast-turn decisions while returning a local pose window', () => {
+        const timeline = new SeiPoseTimeline();
+        const poses = [];
+        for (let i = 0; i <= 100; i++) {
+            const yaw = i < 40 ? 0 : i < 44 ? (i - 39) * 45 : 180;
+            poses.push({ ...pose, yaw, x: yaw, time: i / 10 });
+        }
+        timeline.push(poses);
+        const fullTimeline = timeline.poses();
+        [0, 3.8, 3.95, 4.1, 4.35, 5, 9.9, 10, 12].forEach((time) => {
+            expect(resolveCameraPose(timeline.sliceAround(time), time)).toEqual(resolveCameraPose(fullTimeline, time));
+        });
+        expect(timeline.sliceAround(5).length).toBeLessThan(fullTimeline.length / 2);
     });
 
     it('owns one HLS instance, forwards SEI and releases all listeners on destruction', () => {

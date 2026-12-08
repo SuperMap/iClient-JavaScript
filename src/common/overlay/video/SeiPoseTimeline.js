@@ -3,6 +3,7 @@
  * which accompanies this distribution and is available at http://www.apache.org/licenses/LICENSE-2.0.html.*/
 
 import { parseSeiSample } from './seiParser';
+import { HEADING_SWEEP_WINDOW } from './VideoMapUtil';
 
 /**
  * @private
@@ -31,7 +32,7 @@ const MAX_PTS_FRAG_DRIFT = 60;
  * 插值只需目标时间相邻的两个姿态，该跨度只为 findHeadingSweep 的快转判定留出 2 秒邻域，
  * 并保证 SEI 稀疏（约 1 条/秒）时邻域内仍有足够样本。
  */
-const SEI_POSE_WINDOW = 10;
+const SEI_POSE_WINDOW = HEADING_SWEEP_WINDOW;
 
 /**
  * @private
@@ -285,12 +286,14 @@ export class SeiPoseTimeline {
     }
 
     const samples = data.samples;
+    const samplePts = new Array(samples.length);
     // 同一分片内的 PTS 一定同源，用首个可用样本判定整片的换算方式，避免同片内混用两种基准
     let basePts;
     let isAbsolute = false;
     let detected = false;
     for (let i = 0; i < samples.length; i++) {
       const info = toSeconds(samples[i] && samples[i].pts, hasFragStart ? rawFragStart : undefined);
+      samplePts[i] = info.value;
       if (info.value === undefined) {
         continue;
       }
@@ -308,7 +311,7 @@ export class SeiPoseTimeline {
       if (!sample) {
         return;
       }
-      const pts = toSeconds(sample.pts, hasFragStart ? rawFragStart : undefined).value;
+      const pts = samplePts[sampleIndex];
       const fallbackTime =
         pts === undefined && hasFragTiming
           ? rawFragStart + ((sampleIndex + 0.5) * rawFragDuration) / samples.length
@@ -460,8 +463,15 @@ export class SeiPoseTimeline {
     const half = SEI_POSE_WINDOW;
     const targetRaw = this.toRawTime(mediaTime);
     const offset = this.mediaOffset;
-    let start = lowerBound(poses, targetRaw - half);
-    let end = lowerBound(poses, targetRaw + half);
+    let anchorIndex = lowerBound(poses, targetRaw);
+    if (anchorIndex >= poses.length) {
+      anchorIndex = poses.length - 1;
+    } else if (anchorIndex > 0 && poses[anchorIndex].rawTime > targetRaw) {
+      anchorIndex--;
+    }
+    const anchorTime = poses[anchorIndex].rawTime;
+    let start = lowerBound(poses, anchorTime - half);
+    let end = lowerBound(poses, anchorTime + half);
     start = Math.max(0, start - 1);
     end = Math.min(poses.length, end + 1);
     if (end - start < 2) {

@@ -499,6 +499,115 @@ function makeCoveragePose(time, offset) {
 }
 
 describe('VideoMap focused coverage', () => {
+  it('waits for SEI readiness, honors throttling, and ignores empty pose windows', () => {
+    const videoMap = createVideoMapForCoverage();
+    videoMap._updateSeiAtTime(1);
+    const sliceAround = jasmine.createSpy('sliceAround').and.returnValue([]);
+    videoMap.coordTransfer = {};
+    videoMap.seiTimeline = { sliceAround };
+    videoMap.seiOffset = 0;
+    videoMap.vectorUpdateInterval = 0.5;
+    videoMap.applyCameraPose = jasmine.createSpy('applyCameraPose');
+    videoMap.pendingVectorUpdate = true;
+    videoMap._updateSeiAtTime(1);
+    videoMap.pendingVectorUpdate = false;
+    videoMap.currentTime = 1;
+    videoMap.lastVectorUpdateTime = 1;
+    videoMap._updateSeiAtTime(1.25);
+    videoMap.lastVectorUpdateTime = -Infinity;
+    videoMap._updateSeiAtTime(2);
+
+    expect(sliceAround).toHaveBeenCalledOnceWith(2);
+    expect(videoMap.applyCameraPose).not.toHaveBeenCalled();
+    expect(videoMap.fire).not.toHaveBeenCalled();
+  });
+
+  it('clears the cached SEI pose when its timeline is reset', () => {
+    spyOn(VideoMap.prototype, '_createMap').and.returnValue(new Promise(() => {}));
+    const videoMap = new VideoMap({ opencv: {}, parametersSource: 'SEI' });
+    videoMap._lastSeiPose = makeCoveragePose(0, 0);
+
+    videoMap.getSeiTimeline().clear();
+
+    expect(videoMap._lastSeiPose).toBeNull();
+    videoMap.destroy();
+  });
+
+  it('uses the SEI offset for lookup and resumes updates after a rewind', () => {
+    const videoMap = createVideoMapForCoverage();
+    const initialPoses = [makeCoveragePose(2, 0), makeCoveragePose(3, 0)];
+    const rewoundPoses = [makeCoveragePose(1, 1), makeCoveragePose(2, 1)];
+    videoMap.coordTransfer = {};
+    videoMap.seiTimeline = {
+      sliceAround: jasmine.createSpy('sliceAround').and.returnValues(initialPoses, rewoundPoses)
+    };
+    videoMap.vectorUpdateInterval = 1;
+    videoMap.currentTime = 0;
+    videoMap.lastVectorUpdateTime = 0;
+    videoMap.applyCameraPose = jasmine.createSpy('applyCameraPose').and.callFake(() => {
+      videoMap.lastVectorUpdateTime = videoMap.currentTime;
+    });
+
+    expect(videoMap.setSeiOffset('1')).toBe(videoMap);
+    videoMap._updateSeiAtTime(1.5);
+    videoMap._updateSeiAtTime(0.5);
+
+    expect(videoMap.seiTimeline.sliceAround.calls.allArgs()).toEqual([[2.5], [1.5]]);
+    expect(videoMap.applyCameraPose).toHaveBeenCalledTimes(2);
+    expect(videoMap.currentTime).toBe(1.5);
+    expect(videoMap.lastVectorUpdateTime).toBe(1.5);
+  });
+
+  it('forwards parsed SEI samples and invalid-sample events through VideoMap', () => {
+    spyOn(VideoMap.prototype, '_createMap').and.returnValue(new Promise(() => {}));
+    const pose = makeCoveragePose(0, 0);
+    const videoMap = new VideoMap({
+      opencv: {},
+      parametersSource: 'SEI',
+      seiParser: (sample) => sample.valid ? pose : null
+    });
+    const data = jasmine.createSpy('videoparametersei');
+    const invalid = jasmine.createSpy('seiinvalid');
+    videoMap.on('videoparametersei', data);
+    videoMap.on('seiinvalid', invalid);
+
+    videoMap._handleSeiPayload({
+      frag: { sn: 1, start: 0, duration: 1 },
+      samples: [{ pts: 0, valid: true }]
+    });
+    videoMap._handleSeiPayload({
+      frag: { sn: 2, start: 1, duration: 1 },
+      samples: [{ pts: 1, valid: false }]
+    });
+
+    expect(data).toHaveBeenCalledWith(jasmine.objectContaining({
+      frag: jasmine.objectContaining({ sn: 1 }),
+      samples: jasmine.any(Array),
+      poses: jasmine.any(Array)
+    }));
+    expect(invalid).toHaveBeenCalledWith(jasmine.objectContaining({
+      sample: jasmine.objectContaining({ valid: false })
+    }));
+    videoMap.destroy();
+  });
+
+  it('skips redundant SEI vector updates for an unchanged camera pose', () => {
+    const videoMap = createVideoMapForCoverage();
+    const pose = makeCoveragePose(0, 0);
+    videoMap.coordTransfer = {};
+    videoMap.seiTimeline = { sliceAround: () => [pose, makeCoveragePose(1, 0)] };
+    videoMap.vectorUpdateInterval = 0.1;
+    videoMap.seiOffset = 0;
+    videoMap.applyCameraPose = jasmine.createSpy('applyCameraPose');
+
+    videoMap._updateSeiAtTime(0);
+    videoMap._updateSeiAtTime(0.1);
+
+    expect(videoMap.applyCameraPose).toHaveBeenCalledTimes(1);
+    expect(videoMap.fire).toHaveBeenCalledWith('videoparameterupdate', { time: 0.1 });
+    expect(videoMap.lastVectorUpdateTime).toBe(0.1);
+  });
+
   it('dispatches once listeners and removes both event overloads', () => {
     const videoMap = createVideoMapForCoverage();
     const listener = jasmine.createSpy('listener');

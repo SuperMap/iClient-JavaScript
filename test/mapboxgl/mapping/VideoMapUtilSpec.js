@@ -11,6 +11,7 @@ import {
   transformCoordReverse,
   fovXToFx,
   fovYToFy,
+  areCameraPosesEqual,
   ANGLE_SNAP_THRESHOLD,
   HEADING_SWEEP_WINDOW,
   HEADING_SWEEP_HOLD_RATIO,
@@ -49,6 +50,14 @@ describe('VideoMapUtil camera pose interpolation', () => {
     const next = makePose(1, 20);
     expect(interpolateCameraPose(prev, next, 0.5).yaw).toBeCloseTo(15, 5);
     expect(resolveCameraPose([prev, next], 0.5).yaw).toBeCloseTo(15, 5);
+  });
+
+  it('compares camera fields while ignoring sample timestamps', () => {
+    const first = makePose(0, 10, { x: 5 });
+    const sameCamera = makePose(1, 10, { x: 5 });
+    expect(areCameraPosesEqual(first, sameCamera)).toBe(true);
+    expect(areCameraPosesEqual(first, makePose(1, 10, { x: 6 }))).toBe(false);
+    expect(areCameraPosesEqual(first, null)).toBe(false);
   });
 
   it('single 180deg jump should stay on A until near B', () => {

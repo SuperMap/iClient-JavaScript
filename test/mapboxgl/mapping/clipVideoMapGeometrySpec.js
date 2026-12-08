@@ -133,6 +133,38 @@ describe('clipVideoMapGeometry', () => {
     expect(result.features[0].properties.id).toBe(2);
   });
 
+  it('transforms coordinates without mutating or deep-cloning geometry metadata', () => {
+    const data = {
+      type: 'FeatureCollection',
+      metadata: { label: 'source' },
+      features: [{
+        type: 'Feature',
+        properties: { nested: { value: 1 } },
+        geometry: { type: 'Point', coordinates: [1, 0] }
+      }]
+    };
+    const videoMap = {
+      videoWidth: 100,
+      videoHeight: 100,
+      originCoordsLeftTop: { lng: 0, lat: 1 },
+      originCoordsRightBottom: { lng: 1, lat: 0 },
+      coordTransfer: {
+        toCameraCoordinate: () => [0, 0, 10],
+        projectCameraToVideo: () => [50, 50]
+      }
+    };
+
+    const result = transformVideoMapGeoJSON(data, videoMap);
+
+    expect(result).not.toBe(data);
+    expect(result.metadata).not.toBe(data.metadata);
+    expect(result.features[0].properties).not.toBe(data.features[0].properties);
+    expect(result.features[0].geometry).not.toBe(data.features[0].geometry);
+    expect(data.features[0].geometry.coordinates).toEqual([1, 0]);
+    result.features[0].properties.nested.value = 2;
+    expect(data.features[0].properties.nested.value).toBe(1);
+  });
+
   it('transformVideoMapGeoJSON should clip line to image rect', () => {
     const cameras = [
       [-50, 50, 10],

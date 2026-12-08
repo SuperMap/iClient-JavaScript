@@ -8,7 +8,8 @@ import {
   transformCoordReverse,
   smartTimeProcessor,
   FastRangeSearcher,
-  resolveCameraPose
+  resolveCameraPose,
+  areCameraPosesEqual
 } from './utils/VideoMapUtil';
 import GeojsonSource from './GeojsonSource';
 import VideoMapDraw from './VideoMapDraw';
@@ -209,6 +210,7 @@ export class VideoMap extends mapboxgl.Evented {
     this.styleOptions = styleOptions || {};
     this._destroyed = false;
     this._cameraSession = {};
+    this._lastSeiPose = null;
     this.cv = opencv || window.cv;
     if (!this.cv) {
       throw new Error('opencv.js instance is not existed!');
@@ -225,6 +227,7 @@ export class VideoMap extends mapboxgl.Evented {
         this.parametersReady = false;
         this.pendingVectorUpdate = false;
         this.lastVectorUpdateTime = -Infinity;
+        this._lastSeiPose = null;
       }
     });
     this.parametersSource = this._sei.parametersSource;
@@ -491,7 +494,8 @@ export class VideoMap extends mapboxgl.Evented {
       return;
     }
     this._warnedTimeRange = false;
-    const pose = resolveCameraPose(this.rawVideoParameters, time);
+    // 视频帧持续变化，不能在快速转向期间保持旧姿态，否则矢量会明显滞后。
+    const pose = resolveCameraPose(this.rawVideoParameters, time, { holdHeadingSweep: false });
     this.applyCameraPose(pose);
   }
 
@@ -521,6 +525,12 @@ export class VideoMap extends mapboxgl.Evented {
     if (!pose) {
       return;
     }
+    if (areCameraPosesEqual(this._lastSeiPose, pose)) {
+      this.lastVectorUpdateTime = mediaTime;
+      this.fire('videoparameterupdate', { time: mediaTime });
+      return;
+    }
+    this._lastSeiPose = pose;
     this.applyCameraPose(pose);
   }
 
@@ -1054,6 +1064,7 @@ export class VideoMap extends mapboxgl.Evented {
       return;
     }
     this._destroyed = true;
+    this._clearEvents();
     this._cameraSession = null;
     this.parametersReady = false;
     if (this._draw) {
@@ -1402,9 +1413,12 @@ export class VideoMap extends mapboxgl.Evented {
   _clearEvents() {
     Object.keys(this._mapEventListeners).forEach((eventName) => {
       this._mapEventListeners[eventName].forEach((eventListener) => {
-        this._removeMapEventListener(eventListener);
+        if (this.map) {
+          this._removeMapEventListener(eventListener);
+        }
       });
     });
+    this._mapEventListeners = {};
   }
 
   _bindMapEvent(e) {

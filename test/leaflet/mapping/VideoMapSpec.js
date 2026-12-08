@@ -140,15 +140,37 @@ describe('leaflet_VideoMap with time', () => {
         expect(layer.getLayers()[0].getLatLng().lng).toBe(160);
     });
 
-    it('throttles decoded-frame updates but handles loop playback immediately', async () => {
-        await ready();
+    it('updates dynamic poses on the configured timer and follows looped playback', async () => {
+        jasmine.clock().install();
+        try {
+            await ready({ interval: 0.1 });
+            spyOn(instance, 'updateAtTime').and.callThrough();
+            time = 0.05;
+            jasmine.clock().tick(99);
+            expect(instance.updateAtTime).not.toHaveBeenCalled();
+            jasmine.clock().tick(1);
+            expect(instance.updateAtTime).toHaveBeenCalledWith(0.05);
+            time = 0.2;
+            jasmine.clock().tick(100);
+            expect(instance.updateAtTime).toHaveBeenCalledWith(0.2);
+            time = 0.01;
+            jasmine.clock().tick(100);
+            expect(instance.updateAtTime).toHaveBeenCalledWith(0.01);
+        } finally {
+            if (instance) {
+                instance.pause();
+            }
+            jasmine.clock().uninstall();
+        }
+    });
+
+    it('does not schedule updates for one static camera pose', async () => {
+        await ready({ videoParameters: pose });
         spyOn(instance, 'updateAtTime').and.callThrough();
-        element.requestVideoFrameCallback.calls.mostRecent().args[0](0, { mediaTime: 0.05 });
+        instance._startFrames();
+        expect(instance._hasDynamicParameters).toBe(false);
+        expect(instance._frameId).toBeUndefined();
         expect(instance.updateAtTime).not.toHaveBeenCalled();
-        element.requestVideoFrameCallback.calls.mostRecent().args[0](0, { mediaTime: 0.2 });
-        expect(instance.updateAtTime).toHaveBeenCalledWith(0.2);
-        element.requestVideoFrameCallback.calls.mostRecent().args[0](0, { mediaTime: 0.01 });
-        expect(instance.updateAtTime).toHaveBeenCalledWith(0.01);
     });
 
     it('updates an open property popup with its geographic anchor', async () => {
@@ -330,13 +352,13 @@ describe('leaflet_VideoMap with time', () => {
         expect(listener.calls.mostRecent().args[0].mapEvent).toBeUndefined();
     });
 
-    it('cancels fallback animation frames and disposes all owned resources', async () => {
-        element.requestVideoFrameCallback = undefined;
-        spyOn(window, 'requestAnimationFrame').and.returnValue(42);
-        spyOn(window, 'cancelAnimationFrame');
+    it('cancels the scheduled camera timer and disposes all owned resources', async () => {
+        spyOn(window, 'clearTimeout').and.callThrough();
         await ready();
+        var frameTimer = instance._frameId;
+        expect(frameTimer).toBeDefined();
         instance.pause();
-        expect(window.cancelAnimationFrame).toHaveBeenCalledWith(42);
+        expect(window.clearTimeout).toHaveBeenCalledWith(frameTimer);
         instance.remove();
         instance.remove();
         expect(player.dispose.calls.count()).toBe(1);
@@ -377,6 +399,24 @@ describe('leaflet_VideoMap with time', () => {
         instance.getSeiTimeline().setMediaOffset(1);
         expect(instance.coordTransfer._x).toBe(60);
         expect(instance.getVideoElement()).toBe(element);
+    });
+
+    it('skips redundant Leaflet reprojection for an unchanged SEI pose', async () => {
+        await ready({ url: 'live.m3u8', parametersSource: 'SEI', videoParameters: undefined });
+        instance.getSeiTimeline().push([{ ...pose, time: 0 }, { ...pose, time: 1 }]);
+        await Promise.resolve();
+        instance.pause();
+        instance.addGeoJSON(data);
+        spyOn(instance, '_updateGeoJSON').and.callThrough();
+        CoordTransfer.prototype.setCameraLocation.calls.reset();
+        var update = jasmine.createSpy('videoparameterupdate');
+        instance.on('videoparameterupdate', update);
+
+        instance.updateAtTime(0.1);
+
+        expect(instance._updateGeoJSON).not.toHaveBeenCalled();
+        expect(CoordTransfer.prototype.setCameraLocation).not.toHaveBeenCalled();
+        expect(update).toHaveBeenCalledWith(jasmine.objectContaining({ time: 0.1 }));
     });
 
     it('clears stale vectors on reconnect and restores them only after new SEI arrives', async () => {
@@ -502,14 +542,17 @@ describe('leaflet_VideoMap with time', () => {
         Object.defineProperty(element, 'videoHeight', { value: 180 });
         Object.defineProperty(element, 'paused', { value: false });
         element.src = 'external.mp4';
+        spyOn(window, 'clearTimeout').and.callThrough();
         instance = create({ player: element, autoplay: false });
         element.dispatchEvent(new Event('canplay'));
         await Promise.resolve();
         expect(instance._renderer.isExternal).toBe(true);
         expect(instance.getVideoElement()).toBe(element);
+        var frameTimer = instance._frameId;
         instance.destroy();
         expect(element.src).toContain('external.mp4');
         expect(instance.isParametersReady()).toBe(false);
-        expect(element.cancelVideoFrameCallback).toHaveBeenCalled();
+        expect(window.clearTimeout).toHaveBeenCalledWith(frameTimer);
+        expect(element.cancelVideoFrameCallback).not.toHaveBeenCalled();
     });
 });

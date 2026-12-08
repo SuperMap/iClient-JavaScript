@@ -1,7 +1,9 @@
 import { featureEach } from '@turf/meta';
-import cloneDeep from 'lodash.clonedeep';
+import rfdc from 'rfdc';
 import proj4 from 'proj4';
 import { transformCoord } from './VideoMapUtil';
+
+const clone = rfdc();
 
 export const CAMERA_Z_NEAR = 0.01;
 export const VIEW_MARGIN_RATIO = 0.05;
@@ -395,30 +397,41 @@ export function transformVideoMapGeoJSON(data, videoMap) {
     return data;
   }
   const rect = getImageClipRect(videoMap.videoWidth, videoMap.videoHeight);
-  const cloned = cloneDeep(data);
-  if (cloned.type === 'FeatureCollection') {
+  if (data.type === 'FeatureCollection') {
+    const collectionMetadata = { ...data };
+    delete collectionMetadata.features;
     const features = [];
-    featureEach(cloned, (feature) => {
+    featureEach(data, (feature) => {
       const geometry = transformGeometry(feature.geometry, videoMap, rect);
       if (geometry) {
-        feature.geometry = geometry;
-        features.push(feature);
+        const featureMetadata = { ...feature };
+        delete featureMetadata.geometry;
+        features.push({
+          ...clone(featureMetadata),
+          geometry
+        });
       }
     });
-    cloned.features = features;
-    return cloned;
+    return {
+      ...clone(collectionMetadata),
+      features
+    };
   }
-  if (cloned.type === 'Feature') {
-    const geometry = transformGeometry(cloned.geometry, videoMap, rect);
+  if (data.type === 'Feature') {
+    const geometry = transformGeometry(data.geometry, videoMap, rect);
     if (!geometry) {
       return {
         type: 'FeatureCollection',
         features: []
       };
     }
-    cloned.geometry = geometry;
-    return cloned;
+    const featureMetadata = { ...data };
+    delete featureMetadata.geometry;
+    return {
+      ...clone(featureMetadata),
+      geometry
+    };
   }
-  const geometry = transformGeometry(cloned, videoMap, rect);
+  const geometry = transformGeometry(data, videoMap, rect);
   return geometry || { type: 'FeatureCollection', features: [] };
 }

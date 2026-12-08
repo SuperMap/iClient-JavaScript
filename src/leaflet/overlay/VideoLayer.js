@@ -307,7 +307,7 @@ export var VideoLayer = L.ImageOverlay.extend({
                 this.extent = parameters.extent;
                 this.setBounds(L.latLngBounds(this.extent.map((point) => [point[1], point[0]])));
             }
-            this._processor.render(this._videoElement, this._image);
+            this._processor.render(this._videoElement, this._image, time);
             this._image.style.visibility = '';
             this.currentTime = time;
             this.fire('videoparameterupdate', { time, videoParameters: parameters, extent: this.extent });

@@ -7,7 +7,7 @@ import proj4 from 'proj4';
 import { Util } from '@supermapgis/iclient-common/commontypes/Util';
 import CoordTransfer from '@supermapgis/iclient-common/overlay/video/CoordTransfer';
 import { VideoLayerRenderer } from '@supermapgis/iclient-common/overlay/video/VideoLayerRenderer';
-import { resolveCameraPose } from '@supermapgis/iclient-common/overlay/video/VideoMapUtil';
+import { areCameraPosesEqual, resolveCameraPose } from '@supermapgis/iclient-common/overlay/video/VideoMapUtil';
 import { transformVideoMapGeoJSON } from '@supermapgis/iclient-common/overlay/video/clipVideoMapGeometry';
 import { VideoSei } from '../overlay/video/VideoSei';
 
@@ -72,6 +72,7 @@ export var VideoMap = L.Evented.extend({
             throw new Error('url, videoParameters and opencv must be set');
         }
         this.rawVideoParameters = this.isSeiSource ? [] : Array.isArray(options.videoParameters) ? options.videoParameters.slice() : [{ ...options.videoParameters, time: 0 }];
+        this._hasDynamicParameters = this.isSeiSource || this.rawVideoParameters.length > 1;
         if (!this.isSeiSource && (!this.rawVideoParameters.length || !this.rawVideoParameters.every((item, index, items) => Number.isFinite(item.time) && (!index || item.time >= items[index - 1].time)))) {
             throw new Error('videoParameters must contain ordered video times');
         }
@@ -166,6 +167,7 @@ export var VideoMap = L.Evented.extend({
         // 新会话必须重新取得姿态，原始视频可继续显示，旧矢量与弹窗立即清除。
         this._ready = false;
         this._initializing = null;
+        this._lastSeiPose = null;
         this._stopFrames();
         if (this.coordTransfer) {
             this.coordTransfer.dispose();
@@ -206,6 +208,14 @@ export var VideoMap = L.Evented.extend({
         if (!pose) {
             return this;
         }
+        if (this.isSeiSource && areCameraPosesEqual(this._lastSeiPose, pose)) {
+            this.currentTime = time;
+            this.fire('videoparameterupdate', { time, videoParameters: pose });
+            return this;
+        }
+        if (this.isSeiSource) {
+            this._lastSeiPose = pose;
+        }
         this.coordTransfer.setCameraLocation(CoordTransfer.getCameraParameters(pose, this.videoWidth, this.videoHeight));
         this.currentTime = time;
         this._geoJSONLayers.forEach((record) => this._updateGeoJSON(record));
@@ -215,32 +225,27 @@ export var VideoMap = L.Evented.extend({
     },
 
     _startFrames: function () {
-        if (!this._ready || this._removed || this.paused() || this._frameId !== undefined) {
+        if (!this._hasDynamicParameters || !this._ready || this._removed || this.paused() || this._frameId !== undefined) {
             return;
         }
-        const callback = (now, metadata) => {
+        const callback = () => {
             this._frameId = undefined;
-            if (this._removed || !this._ready) {
+            if (this._removed || !this._ready || this.paused()) {
                 return;
             }
-            const time = metadata ? metadata.mediaTime : this.video.currentTime();
-            // 按解码时间限频，时间回退时立即更新，避免循环或拖动后保留旧相机位置。
-            if (this.currentTime === undefined || time < this.currentTime || time - this.currentTime >= this.interval) {
+            const time = this.video.currentTime();
+            // 定时读取播放时间，避免每个解码帧都执行一次无效的限频检查。
+            if (this.currentTime === undefined || time !== this.currentTime) {
                 this.updateAtTime(time);
             }
             this._startFrames();
         };
-        this._usesVideoFrames = typeof this._videoElement.requestVideoFrameCallback === 'function';
-        this._frameId = this._usesVideoFrames ? this._videoElement.requestVideoFrameCallback(callback) : requestAnimationFrame(callback);
+        this._frameId = window.setTimeout(callback, this.interval * 1000);
     },
 
     _stopFrames: function () {
         if (this._frameId !== undefined) {
-            if (this._usesVideoFrames) {
-                this._videoElement.cancelVideoFrameCallback(this._frameId);
-            } else {
-                cancelAnimationFrame(this._frameId);
-            }
+            window.clearTimeout(this._frameId);
             this._frameId = undefined;
         }
     },

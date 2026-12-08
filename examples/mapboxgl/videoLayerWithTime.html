@@ -1,14 +1,6 @@
 <!--********************************************************************
 * Copyright© 2000 - 2026 SuperMap Software Co.Ltd. All rights reserved.
 *********************************************************************-->
-<!--********************************************************************
-* 该示例需要引入
-* mapbox-gl-enhance (https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.js)
-* Turf (https://github.com/Turfjs/turf/)
-* proj4js (https://github.com/proj4js/proj4js)
-* video.js (https://github.com/videojs/video.js)
-* opencv (https://github.com/opencv/opencv)
-*********************************************************************-->
 <!DOCTYPE html>
 <html>
 
@@ -41,7 +33,7 @@
             "<a href='https://www.mapbox.com/about/maps/' target='_blank'>© Mapbox </a>" +
             " with <span>© <a href='https://iclient.supermap.io' target='_blank'>SuperMap iClient</a> | </span>" +
             " Map Data <span>© <a href='http://support.supermap.com.cn/product/iServer.aspx' target='_blank'>SuperMap iServer</a></span> ";
-        var dataUrl = 'https://iserver.supermap.io/iserver/services/data-video/rest/data';
+        var dataUrl = 'http://172.16.14.44:8090/iserver/services/data-video/rest/data';
         var datasourceName = 'VideoData';
         var datasetName = 'DJI_09304';
         var map = new mapboxgl.Map({

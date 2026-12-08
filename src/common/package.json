@@ -34,6 +34,7 @@
     "lodash.uniqby": "^4.7.0",
     "lodash.clonedeep": "^4.5.0",
     "lodash.throttle": "^4.1.1",
+    "rfdc": "^1.4.1",
     "mapv": "2.0.62",
     "node-forge": "^1.4.2",
     "proj4": "2.17.0",

@@ -22,7 +22,27 @@ export default class VideoMapLayer extends mapboxgl.Evented {
     this.loop = this.videoMap.loop;
     this.autoplay = this.videoMap.autoplay;
     this.map = this.videoMap.map;
+    this._sourceVideo = null;
+    this._sourceVideoElement = null;
+    this._sourceFrameCallbackId = null;
+    this._sourceDataHandler = null;
+    this._sourceHasTransition = null;
+    this._sourceTransitionOverride = null;
+    this._frameCallbackId = null;
+    this._frameCallbackElement = null;
+    this._frameCallbackMap = null;
+    this._frameCallbackVideo = null;
+    this._frameCallbackHandler = null;
   }
+
+  on(type, listener) {
+    super.on(type, listener);
+    if ((type === 'timeupdate' || type === 'videostats') && this.video && !this.timeUpdateHandler) {
+      this._bindTimeUpdates();
+    }
+    return this;
+  }
+
   /**
    * @function VideoMapLayer.prototype.add
    * @description  添加视频图层。
@@ -96,6 +116,7 @@ export default class VideoMapLayer extends mapboxgl.Evented {
       urls: [url],
       coordinates: videoBoundsFormat
     });
+    this._bindSourceFrameRendering(map.getSource(this.id), map);
 
     if (map.getStyle().layers.length >= 1) {
       this.beforeLayerId = map.getStyle().layers[0].id;
@@ -110,6 +131,61 @@ export default class VideoMapLayer extends mapboxgl.Evented {
     );
     this.map.fitBounds([videoBounds[1], videoBounds[3]]);
     this._afterAddVideoLayer();
+  }
+
+  _bindSourceFrameRendering(source, map) {
+    if (!source || typeof source.getVideo !== 'function' || typeof source.hasTransition !== 'function') {
+      return;
+    }
+    this._sourceVideo = source;
+    const bindVideoFrame = () => {
+      const videoElement = source.getVideo();
+      if (!videoElement) {
+        return false;
+      }
+      if (typeof videoElement.requestVideoFrameCallback !== 'function' ||
+        typeof videoElement.cancelVideoFrameCallback !== 'function') {
+        if (this._sourceDataHandler) {
+          source.off('data', this._sourceDataHandler);
+          this._sourceDataHandler = null;
+        }
+        return true;
+      }
+      this._sourceVideo = source;
+      this._sourceVideoElement = videoElement;
+      this._sourceHasTransition = source.hasTransition;
+      // Mapbox otherwise continuously renders at display refresh rate while a video is playing.
+      this._sourceTransitionOverride = () => false;
+      source.hasTransition = this._sourceTransitionOverride;
+      this._startVideoFrameLoop(videoElement, map);
+      if (this._sourceDataHandler) {
+        source.off('data', this._sourceDataHandler);
+        this._sourceDataHandler = null;
+      }
+      return true;
+    };
+    if (!bindVideoFrame()) {
+      this._sourceDataHandler = () => bindVideoFrame();
+      source.on('data', this._sourceDataHandler);
+    }
+  }
+
+  _stopSourceFrameRendering() {
+    const source = this._sourceVideo;
+    const videoElement = this._sourceVideoElement;
+    if (this._sourceDataHandler && source) {
+      source.off('data', this._sourceDataHandler);
+    }
+    if (source && this._sourceHasTransition && source.hasTransition === this._sourceTransitionOverride) {
+      source.hasTransition = this._sourceHasTransition;
+    }
+    this._sourceVideo = null;
+    this._sourceVideoElement = null;
+    this._sourceFrameCallbackId = null;
+    this._sourceDataHandler = null;
+    this._sourceHasTransition = null;
+    this._sourceTransitionOverride = null;
+    this._stopVideoFrameLoopIfUnused(videoElement);
   }
 
   _afterAddVideoLayer() {
@@ -127,8 +203,14 @@ export default class VideoMapLayer extends mapboxgl.Evented {
   }
 
   _bindTimeUpdates() {
+    if (this.timeUpdateHandler) {
+      return;
+    }
     const videoElement = getVideoElement(this.video);
     if (!videoElement) {
+      return;
+    }
+    if (!this.listens('timeupdate') && !this.listens('videostats')) {
       return;
     }
     this._statsStartTime = performance.now();
@@ -136,42 +218,115 @@ export default class VideoMapLayer extends mapboxgl.Evented {
     this._statsLastMediaTime = 0;
     const video = this.video;
     if (videoElement.requestVideoFrameCallback) {
-      const update = (now, metadata) => {
-        if (this.video !== video) {
-          return;
-        }
-        this._statsFrameCount++;
-        this._statsLastMediaTime = metadata.mediaTime;
-        this.fire('timeupdate', { time: metadata.mediaTime });
-        if (this.video !== video) {
-          return;
-        }
-        if (this._statsFrameCount % 30 === 0) {
-          this._fireVideoStats(videoElement, metadata.mediaTime);
-        }
-        // timeupdate 的业务监听可能移除地图，不能在回调结束后重新启动帧循环。
-        if (this.video === video) {
-          this.frameCallbackId = videoElement.requestVideoFrameCallback(update);
-        }
-      };
-      this.frameCallbackId = videoElement.requestVideoFrameCallback(update);
+      this._startVideoFrameLoop(videoElement, this.map);
     } else {
       this.timeUpdateHandler = () => {
         if (this.video !== video) {
           return;
         }
+        if (!this.listens('timeupdate') && !this.listens('videostats')) {
+          return;
+        }
         this._statsFrameCount++;
         this._statsLastMediaTime = video.currentTime();
-        this.fire('timeupdate', { time: this._statsLastMediaTime });
+        if (this.listens('timeupdate')) {
+          this.fire('timeupdate', { time: this._statsLastMediaTime });
+        }
         if (this.video !== video) {
           return;
         }
-        if (this._statsFrameCount % 30 === 0) {
+        if (this._statsFrameCount % 30 === 0 && this.listens('videostats')) {
           this._fireVideoStats(videoElement, this._statsLastMediaTime);
         }
       };
       this.video.on('timeupdate', this.timeUpdateHandler);
     }
+  }
+
+  _hasTimeUpdateListeners() {
+    return this.listens('timeupdate') || this.listens('videostats');
+  }
+
+  _startVideoFrameLoop(videoElement, map) {
+    if (!videoElement || typeof videoElement.requestVideoFrameCallback !== 'function') {
+      return;
+    }
+    const video = this.video;
+    if (this._frameCallbackElement !== videoElement || this._frameCallbackMap !== map || this._frameCallbackVideo !== video) {
+      if (this._frameCallbackId !== null && this._frameCallbackElement &&
+        typeof this._frameCallbackElement.cancelVideoFrameCallback === 'function') {
+        this._frameCallbackElement.cancelVideoFrameCallback(this._frameCallbackId);
+      }
+      this._frameCallbackElement = videoElement;
+      this._frameCallbackMap = map;
+      this._frameCallbackVideo = video;
+      this._frameCallbackHandler = (now, metadata) => this._handleVideoFrame(videoElement, map, video, metadata);
+      this._frameCallbackId = null;
+    }
+    if (this._frameCallbackId !== null) {
+      this.frameCallbackId = this._hasTimeUpdateListeners() ? this._frameCallbackId : null;
+      this._sourceFrameCallbackId = this._sourceVideoElement === videoElement ? this._frameCallbackId : null;
+      return;
+    }
+    this._frameCallbackId = videoElement.requestVideoFrameCallback(this._frameCallbackHandler);
+    this.frameCallbackId = this._hasTimeUpdateListeners() ? this._frameCallbackId : null;
+    this._sourceFrameCallbackId = this._sourceVideoElement === videoElement ? this._frameCallbackId : null;
+  }
+
+  _handleVideoFrame(videoElement, map, video, metadata) {
+    if (this._frameCallbackElement !== videoElement || this._frameCallbackMap !== map ||
+      this._frameCallbackVideo !== video || this.video !== video) {
+      return;
+    }
+    this._frameCallbackId = null;
+    this.frameCallbackId = null;
+    this._sourceFrameCallbackId = null;
+    const sourceActive = this._sourceVideoElement === videoElement && this.map === map && this._sourceVideo;
+    if (sourceActive) {
+      map.triggerRepaint();
+    }
+    if (this._hasTimeUpdateListeners()) {
+      this._statsFrameCount++;
+      this._statsLastMediaTime = metadata.mediaTime;
+      if (this.listens('timeupdate')) {
+        this.fire('timeupdate', { time: metadata.mediaTime });
+      }
+      if (this.video !== video) {
+        return;
+      }
+      if (this._statsFrameCount % 30 === 0 && this.listens('videostats')) {
+        this._fireVideoStats(videoElement, metadata.mediaTime);
+      }
+    }
+    if (this.video !== video) {
+      return;
+    }
+    if (sourceActive || this._hasTimeUpdateListeners()) {
+      this._startVideoFrameLoop(videoElement, map);
+    } else {
+      this._frameCallbackElement = null;
+      this._frameCallbackMap = null;
+      this._frameCallbackVideo = null;
+      this._frameCallbackHandler = null;
+    }
+  }
+
+  _stopVideoFrameLoopIfUnused(videoElement) {
+    if (this._sourceVideoElement === videoElement || this._hasTimeUpdateListeners()) {
+      return;
+    }
+    if (this._frameCallbackId !== null && this._frameCallbackElement) {
+      if (typeof this._frameCallbackElement.cancelVideoFrameCallback === 'function') {
+        this._frameCallbackElement.cancelVideoFrameCallback(this._frameCallbackId);
+      }
+    }
+    this._frameCallbackId = null;
+    this._frameCallbackElement = null;
+    this.frameCallbackId = null;
+    this._sourceFrameCallbackId = null;
+    this._frameCallbackMap = null;
+    this._frameCallbackVideo = null;
+    this._frameCallbackHandler = null;
   }
 
   _fireVideoStats(videoElement, mediaTime) {
@@ -279,10 +434,11 @@ export default class VideoMapLayer extends mapboxgl.Evented {
     if (this._cancelVideoReady) {
       this._cancelVideoReady();
     }
+    this._stopSourceFrameRendering();
     if (this.id) {
-      const videoElement = getVideoElement(this.video);
-      if (videoElement && this.frameCallbackId && videoElement.cancelVideoFrameCallback) {
-        videoElement.cancelVideoFrameCallback(this.frameCallbackId);
+      if (this._frameCallbackElement && this._frameCallbackId !== null &&
+        typeof this._frameCallbackElement.cancelVideoFrameCallback === 'function') {
+        this._frameCallbackElement.cancelVideoFrameCallback(this._frameCallbackId);
       }
       if (this.timeUpdateHandler && this.video) {
         this.video.off('timeupdate', this.timeUpdateHandler);
@@ -307,6 +463,12 @@ export default class VideoMapLayer extends mapboxgl.Evented {
     this.video = null;
     this.renderer = null;
     this.frameCallbackId = null;
+    this._frameCallbackId = null;
+    this._frameCallbackElement = null;
+    this._frameCallbackMap = null;
+    this._frameCallbackVideo = null;
+    this._frameCallbackHandler = null;
+    this._sourceFrameCallbackId = null;
     this.timeUpdateHandler = null;
     this._videoReady = false;
   }

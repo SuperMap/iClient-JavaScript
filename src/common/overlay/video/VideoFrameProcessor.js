@@ -3,12 +3,18 @@
  * which accompanies this distribution and is available at http://www.apache.org/licenses/LICENSE-2.0.html.*/
 import proj4 from 'proj4';
 import CoordTransfer from './CoordTransfer';
+import { createVideoFrameWorkerClient } from './VideoFrameWorkerClient';
 
 /** @private 将视频矫正到 EPSG:3857 平面，复用帧缓冲并支持随时间更新配准参数。 */
 export class VideoFrameProcessor {
     constructor(cv) {
         this.cv = cv;
         this._matrices = [];
+        this._workerClient = null;
+        this._workerFrame = null;
+        this._workerTransformKey = null;
+        this._workerFailed = false;
+        this._workerErrorLogged = false;
     }
 
     init(width, height, parameters, extent, clipRegion = []) {
@@ -73,6 +79,7 @@ export class VideoFrameProcessor {
         this._context = this._capture.getContext('2d', { willReadFrequently: true });
         this._path(this._context, source);
         this._context.clip();
+        this._setupFrameWorker();
     }
 
     updateParameters(parameters, extent) {
@@ -88,6 +95,10 @@ export class VideoFrameProcessor {
             throw new Error('videoParameters do not project onto the ground plane');
         }
         const coordinates = [].concat(...destination);
+        const transformKey = coordinates.join(',');
+        if (transformKey !== this._workerTransformKey) {
+            this._workerTransformKey = transformKey;
+        }
         if (this._dstTri) {
             this._dstTri.data32F.set(coordinates);
         } else {
@@ -113,6 +124,58 @@ export class VideoFrameProcessor {
         return this;
     }
 
+    _setupFrameWorker() {
+        if (this._workerFailed || this._disposed) {
+            return;
+        }
+        this._workerClient = createVideoFrameWorkerClient({
+            onReady: () => this._submitWorkerFrame(this._lastWorkerInput),
+            onFrame: (frame, frameId, transformKey, mediaTime) => {
+                if (this._disposed) {
+                    return;
+                }
+                this._workerFrame = frame;
+                this._workerFrameTime = mediaTime;
+                this._drawWorkerFrame(this._lastWorkerCanvas);
+            },
+            onStale: () => this._submitWorkerFrame(this._lastWorkerInput),
+            onError: (error) => {
+                this._workerFailed = true;
+                this._workerClient = null;
+                if (!this._workerErrorLogged) {
+                    this._workerErrorLogged = true;
+                    // eslint-disable-next-line no-console
+                    console.warn('[VideoFrameProcessor] video frame worker unavailable or failed, falling back to main thread:', error);
+                }
+            }
+        });
+    }
+
+    _submitWorkerFrame(frame) {
+        if (!frame || !this._workerClient || this._disposed || !this._dstTri) {
+            return;
+        }
+        this._workerClient.submit(frame, {
+            outputWidth: this.width,
+            outputHeight: this.height,
+            sourcePoints: [].concat(...this._sourceQuad),
+            targetPoints: Array.from(this._dstTri.data32F),
+            transformKey: this._workerTransformKey,
+            mediaTime: this._lastWorkerMediaTime
+        });
+    }
+
+    _drawWorkerFrame(canvas) {
+        if (!canvas || !this._workerFrame || this._disposed) {
+            return;
+        }
+        const output = canvas.getContext('2d');
+        output.putImageData(this._workerFrame, 0, 0);
+        output.globalCompositeOperation = 'destination-in';
+        output.drawImage(this._mask, 0, 0);
+        output.globalCompositeOperation = 'source-over';
+    }
+
     _path(context, points) {
         context.beginPath();
         context.moveTo(points[0][0], points[0][1]);
@@ -120,11 +183,29 @@ export class VideoFrameProcessor {
         context.closePath();
     }
 
-    render(video, canvas) {
+    render(video, canvas, mediaTime) {
         const context = this._context;
         context.clearRect(0, 0, this._capture.width, this._capture.height);
         context.drawImage(video, 0, 0, this._capture.width, this._capture.height);
-        this._source.data.set(context.getImageData(0, 0, this._capture.width, this._capture.height).data);
+        const frame = context.getImageData(0, 0, this._capture.width, this._capture.height);
+        if (this._workerClient) {
+            this._lastWorkerInput = frame;
+            this._lastWorkerCanvas = canvas;
+            this._lastWorkerMediaTime = Number.isFinite(mediaTime) ? mediaTime : null;
+            if (this._workerFrame && Number.isFinite(this._workerFrameTime) &&
+                Number.isFinite(this._lastWorkerMediaTime) &&
+                Math.abs(this._lastWorkerMediaTime - this._workerFrameTime) > 0.25) {
+                this._workerFrame = null;
+                this._workerFrameTime = null;
+                canvas.getContext('2d').clearRect(0, 0, canvas.width, canvas.height);
+            }
+            if (this._workerClient.isReady()) {
+                this._submitWorkerFrame(frame);
+                this._drawWorkerFrame(canvas);
+                return;
+            }
+        }
+        this._source.data.set(frame.data);
         this.cv.warpPerspective(this._source, this._destination, this._transform, this._size);
         this._frame.data.set(this._destination.data);
         const output = canvas.getContext('2d');
@@ -136,6 +217,10 @@ export class VideoFrameProcessor {
 
     dispose() {
         this._disposed = true;
+        if (this._workerClient) {
+            this._workerClient.dispose();
+            this._workerClient = null;
+        }
         this._matrices.forEach((matrix) => matrix && matrix.delete());
         this._matrices = [];
         if (this._camera) {
@@ -144,5 +229,6 @@ export class VideoFrameProcessor {
         }
         this._srcTri = this._dstTri = this._transform = this._source = this._destination = null;
         this._capture = this._context = this._mask = this._frame = null;
+        this._workerFrame = this._workerFrameTime = this._lastWorkerInput = this._lastWorkerCanvas = this._lastWorkerMediaTime = null;
     }
 }

@@ -99,7 +99,9 @@ describe('VideoLayer focused coverage', () => {
       lineTo: jasmine.createSpy('lineTo'),
       closePath: jasmine.createSpy('closePath'),
       fill: jasmine.createSpy('fill'),
-      getImageData: jasmine.createSpy('getImageData').and.returnValue({})
+      getImageData: jasmine.createSpy('getImageData').and.callFake((x, y, width, height) => ({
+        data: new Uint8ClampedArray(width * height * 4)
+      }))
     };
     const result = layer._updateMask({ getContext: () => context }, 10, 1);
     expect(context.moveTo).toHaveBeenCalledWith(0, 0);
@@ -144,6 +146,56 @@ describe('VideoLayer focused coverage', () => {
     layer.onRemove(layer.map);
     expect(srcTri.delete.calls.count()).toBe(1);
     expect(homography.delete.calls.count()).toBe(1);
+  });
+
+  it('applies the newest dynamic video coordinates on the next animation frame', () => {
+    const layer = createLayer({ url: 'video.mp4' });
+    const source = {
+      play: jasmine.createSpy('play'),
+      setCoordinates: jasmine.createSpy('setCoordinates')
+    };
+    let sourceOptions;
+    const rafCallbacks = [];
+    let selectedIndex = 1;
+    spyOn(window, 'requestAnimationFrame').and.callFake((callback) => {
+      rafCallbacks.push(callback);
+      return rafCallbacks.length;
+    });
+    spyOn(performance, 'now').and.returnValue(10);
+    layer.map = {
+      addSource: (id, options) => { sourceOptions = options; },
+      addLayer: jasmine.createSpy('addLayer'),
+      getLayer: () => null,
+      getSource: jasmine.createSpy('getSource').and.returnValue(source),
+      removeSource: jasmine.createSpy('removeSource')
+    };
+    layer.videoDomId = 'video-dom-id';
+    layer.videoWidth = 2;
+    layer.videoHeight = 2;
+    layer.videoParameters = [{ time: 0 }, { time: 1 }];
+    layer.finder = { findNearest: () => ({ value: selectedIndex }) };
+    layer.timeParams = {
+      0: { dsize: { width: 2, height: 2 }, dstTri: {}, allContained: true, result: [0, 0, 10, 10] },
+      1: { dsize: { width: 2, height: 2 }, dstTri: {}, allContained: true, result: [1, 2, 11, 12] }
+    };
+    layer.baseEntry = layer.timeParams[0];
+    layer.video = { tech: () => ({ el: () => ({}) }), currentTime: () => 0 };
+    spyOn(layer, '_updateMask').and.returnValue({ clipMat: {}, dst1: {} });
+
+    layer._addVideoLayer(layer.map);
+    sourceOptions.drawImageCallback({});
+    selectedIndex = 0;
+    sourceOptions.drawImageCallback({});
+    expect(rafCallbacks.length).toBe(1);
+    rafCallbacks[0]();
+
+    expect(source.setCoordinates).toHaveBeenCalledWith([
+      [0, 10],
+      [10, 10],
+      [10, 0],
+      [0, 0]
+    ]);
+    layer.onRemove(layer.map);
   });
 
   it('returns a correctly sized blank frame after a first-frame transform failure', () => {

@@ -9,6 +9,7 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
  import CoordTransfer from '../mapping/CoordTransfer';
  import { smartTimeProcessor, FastRangeSearcher } from '../mapping/utils/VideoMapUtil';
  import { VideoSei } from '@supermapgis/iclient-common/overlay/video/VideoSei';
+ import { createVideoFrameWorkerClient } from '@supermapgis/iclient-common/overlay/video/VideoFrameWorkerClient';
  import proj4 from 'proj4';
  
  /**
@@ -129,6 +130,11 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
      this._buildingLayer = false;
      this._layerAdded = false;
      this._frameCallbackId = null;
+     this._workerClient = null;
+     this._workerFrame = null;
+     this._workerFrameTime = null;
+     this._workerBlankFrame = null;
+     this._workerFailed = false;
      if (Array.isArray(this.videoParameters)) {
        this.videoParameters = smartTimeProcessor(this.interval, this.videoParameters, ['yaw', 'pitch', 'roll', 'x', 'y', 'z', 'extent']);
        const timeArr = this.videoParameters.map((item) => {
@@ -177,6 +183,16 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
        this._disposeFrameResources();
        this._disposeFrameResources = null;
      }
+     if (this._workerClient) {
+       this._workerClient.dispose();
+       this._workerClient = null;
+     }
+     this._workerFrame = null;
+     this._workerFrameTime = null;
+     this._workerBlankFrame = null;
+     this._workerSession = null;
+     this._workerFailed = false;
+     this._workerErrorLogged = false;
      const videoEl = this._getVideoElement();
      if (videoEl && this._frameCallbackId !== null && typeof videoEl.cancelVideoFrameCallback === 'function') {
        videoEl.cancelVideoFrameCallback(this._frameCallbackId);
@@ -430,6 +446,7 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
      pointCoords = pointCoords.map((item, index) => {
        return (index % 2 === 0 ? item * scaleX : item) * realRatio;
      });
+     entry.targetPoints = pointCoords.slice();
      originBounds = this._getPixelBbox(originBounds);
      entry.originBounds = originBounds.map((item) => {
        return item * realRatio;
@@ -439,7 +456,68 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
    }
  
    render() { }
- 
+
+   _setupFrameWorker(sourcePoints, entry, session) {
+     if (this._workerFailed || !entry || !entry.targetPoints || !this.videoWidth || !this.videoHeight) {
+       return;
+     }
+     this._workerClient = createVideoFrameWorkerClient({
+       onReady: () => {
+         if (this._session === session && this.map && typeof this.map.triggerRepaint === 'function') {
+           this.map.triggerRepaint();
+         }
+       },
+       onFrame: (frame, frameId, transformKey, mediaTime) => {
+         if (this._session !== session || this._workerFailed) {
+           return;
+         }
+         this._workerFrame = frame;
+         this._workerFrameTime = mediaTime;
+         if (this.map && typeof this.map.triggerRepaint === 'function') {
+           this.map.triggerRepaint();
+         }
+       },
+       onStale: () => {
+         if (this._session === session && this.map && typeof this.map.triggerRepaint === 'function') {
+           this.map.triggerRepaint();
+         }
+       },
+       onError: (error) => {
+         this._workerFailed = true;
+         this._workerClient = null;
+         if (!this._workerErrorLogged) {
+           this._workerErrorLogged = true;
+           // eslint-disable-next-line no-console
+           console.warn('[VideoLayer] video frame worker unavailable or failed, falling back to main thread:', error);
+         }
+       }
+     });
+     if (this._workerClient) {
+       this._workerSourcePoints = sourcePoints.slice();
+       this._workerSession = session;
+     }
+   }
+
+   _submitWorkerFrame(frame, entry, sourcePoints, mediaTime) {
+     if (!this._workerClient || this._workerSession !== this._session || !entry || !entry.targetPoints) {
+       return;
+     }
+     const outputWidth = Math.max(1, Math.round(this.dsize && this.dsize.width || 0));
+     const outputHeight = Math.max(1, Math.round(this.dsize && this.dsize.height || 0));
+     if (!outputWidth || !outputHeight || !frame || !frame.width || !frame.height) {
+       return;
+     }
+     this._workerClient.submit(frame, {
+       outputWidth,
+       outputHeight,
+       sourcePoints: sourcePoints.slice(),
+       targetPoints: entry.targetPoints.slice(),
+       transformKey: entry.targetPoints.join(','),
+       mask: entry.allContained ? null : this._workerMask,
+       mediaTime
+     });
+   }
+
    _getPixelBbox(bounds, bbox, allContained = true) {
      let minX = 0;
      let minY = 0;
@@ -504,12 +582,14 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
      // 裁剪遮罩只依赖基准参数（originBounds / dsize 均恒定），创建一次即可。
      // 原实现每帧新建 clipMat/dst1 且从不 delete，WASM 内存只增不减，
      // 最终 OpenCV 分配失败，表现为画面不再更新。
-     let { clipMat, dst1 } = this._updateMask(canvas, that.baseEntry.realHeight, that.baseEntry.ratio);
+     let { clipMat, dst1, mask } = this._updateMask(canvas, that.baseEntry.realHeight, that.baseEntry.ratio);
      this.clipMat = clipMat;
      this.dst1 = dst1;
+     this._workerMask = mask;
      let lastGoodFrame = null;
      // 输出帧尺寸已恒定，复用同一 ImageData，避免每帧分配约 30MB(4K) 大数组带来的 GC 停顿
      let outFrame = null;
+     this._setupFrameWorker(srcPixelCoords, that.baseEntry, session);
      // 单应矩阵只在时间参数切换（dstTri 变化）时改变，缓存复用：
      // 省掉每帧一次 findHomography 的 WASM 调用及其内部临时 Mat 分配
      let cachedM = null;
@@ -535,10 +615,7 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
  
        that._frameCallbackId = videoEle.requestVideoFrameCallback(updateCanvas);
      }
-     // setCoordinates 会销毁并重建 source 的 WebGL 顶点缓冲，并触发 source 元数据事件。
-     // 原实现用 setTimeout(0)，执行时机可能落在渲染中途，与渲染管线形成竞态，
-     // 报 enableAttributes undefined，视频闪现。这里改为 rAF（帧间隙执行）+ 50ms 节流
-     // （位置更新 20Hz 足够平滑）+ 变化阈值，把调用频率和时机收敛到安全范围。
+     // setCoordinates 在帧间隙执行，每个动画帧最多应用一次最新坐标，避免固定节流造成跳动。
      let coordRafId = 0;
      // 源回调闭包持有的矩阵也需要随图层释放，重复添加不能累积 WASM 内存。
      this._disposeFrameResources = () => {
@@ -551,7 +628,6 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
        }
      };
      let pendingResult = null;
-     let lastCoordTime = 0;
      let lastAppliedResult = null;
      const applyCoords = () => {
        coordRafId = 0;
@@ -562,15 +638,6 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
        if (!r) {
          return;
        }
-       if (current < lastCoordTime - 1) {
-         lastCoordTime = 0;
-       }
-       const now = performance.now();
-       if (now - lastCoordTime < 50) {
-         coordRafId = requestAnimationFrame(applyCoords);
-         return;
-       }
-       lastCoordTime = now;
        const source = map.getSource(that.layerId);
        if (source && typeof source.setCoordinates === 'function') {
          source.setCoordinates([
@@ -612,9 +679,32 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
                  dstTri = entry.dstTri;
                  result = entry.result;
                  that.dsize = entry.dsize;
+                 lastGoodFrame = null;
                }
                scheduleSetCoordinates(result);
              }
+           }
+           if (that._workerFrame && Number.isFinite(that._workerFrameTime) &&
+             Number.isFinite(videoTime) && Math.abs(videoTime - that._workerFrameTime) > 0.25) {
+             that._workerFrame = null;
+             that._workerFrameTime = null;
+             lastGoodFrame = null;
+           }
+           that._submitWorkerFrame(frame, activeEntry, srcPixelCoords, videoTime);
+           const outputWidth = Math.max(1, Math.round(that.dsize && that.dsize.width || frame.width));
+           const outputHeight = Math.max(1, Math.round(that.dsize && that.dsize.height || frame.height));
+           if (that._workerClient && that._workerClient.isReady()) {
+             if (that._workerFrame) {
+               return that._workerFrame;
+             }
+             if (lastGoodFrame) {
+               return lastGoodFrame;
+             }
+             if (!that._workerBlankFrame || that._workerBlankFrame.width !== outputWidth ||
+               that._workerBlankFrame.height !== outputHeight) {
+               that._workerBlankFrame = new ImageData(outputWidth, outputHeight);
+             }
+             return that._workerBlankFrame;
            }
            // 自适应跳帧：位置跟随(上方的 scheduleSetCoordinates)照常执行，仅跳过重量级帧处理。
            // 处理耗时超过帧间隔说明算不过来，视频时间推进不足一次处理耗时时直接复用上一帧；
@@ -801,7 +891,11 @@ import { silencePlayRejection, getVideoElement } from '@supermapgis/iclient-comm
      let imgData = context.getImageData(0, 0, canvas.width, canvas.height);
      let clipMat = this.cv.matFromImageData(imgData);
      let dst1 = new this.cv.Mat();
-     return { clipMat, dst1 };
+     let mask = new Uint8Array(canvas.width * canvas.height);
+     for (let i = 0; i < mask.length; i++) {
+       mask[i] = imgData.data[i * 4 + 3];
+     }
+     return { clipMat, dst1, mask };
    }
  
    _contain(coord, bounds) {

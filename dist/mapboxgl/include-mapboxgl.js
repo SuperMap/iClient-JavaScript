@@ -190,8 +190,7 @@
       inputScript(libsurl + '/video-js/7.10.2/video.min.js');
     }
     if (inArray(includes, 'hls')) {
-      // inputScript(libsurl + '/hls/1.7.4/hls.min.js');
-      inputScript('https://cdn.jsdelivr.net/npm/hls.js@1.7.4/dist/hls.min.js');
+      inputScript(libsurl + '/hls/1.7.4/hls.min.js');
     }
     if (inArray(includes, 'flvjs')) {
       inputScript(libsurl + '/flvjs/1.6.2/flv.js');

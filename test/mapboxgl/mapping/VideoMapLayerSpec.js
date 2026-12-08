@@ -15,6 +15,7 @@ function createVideoMap() {
       addSource: jasmine.createSpy('addSource'),
       addLayer: jasmine.createSpy('addLayer'),
       fitBounds: jasmine.createSpy('fitBounds'),
+      triggerRepaint: jasmine.createSpy('triggerRepaint'),
       removeLayer: jasmine.createSpy('removeLayer'),
       removeSource: jasmine.createSpy('removeSource')
     }
@@ -43,7 +44,7 @@ describe('VideoMapLayer', () => {
       expect(loaded.calls.count()).toBe(1);
       layer.remove();
       expect(external.player.dispose).not.toHaveBeenCalled();
-      expect(external.video.cancelVideoFrameCallback).toHaveBeenCalled();
+      expect(external.video.cancelVideoFrameCallback).not.toHaveBeenCalled();
     });
   });
 
@@ -114,7 +115,7 @@ describe('VideoMapLayer', () => {
     eventHandlers.pause();
     expect(played).toHaveBeenCalled();
     expect(paused).toHaveBeenCalled();
-    expect(video.on).toHaveBeenCalledWith('timeupdate', jasmine.any(Function));
+    expect(video.on).not.toHaveBeenCalledWith('timeupdate', jasmine.any(Function));
   });
 
   it('autoplays after firstplay and after adding the video source', () => {
@@ -176,6 +177,8 @@ describe('VideoMapLayer', () => {
     layer.video = video;
     spyOn(layer, '_fireVideoStats');
     spyOn(layer, 'fire');
+    layer.on('timeupdate', () => {});
+    layer.on('videostats', () => {});
 
     layer._bindTimeUpdates();
     expect(video.on).toHaveBeenCalledWith('timeupdate', jasmine.any(Function));
@@ -202,6 +205,8 @@ describe('VideoMapLayer', () => {
     layer.video = { tech: () => ({ el: () => videoElement }) };
     spyOn(layer, '_fireVideoStats');
     spyOn(layer, 'fire');
+    layer.on('timeupdate', () => {});
+    layer.on('videostats', () => {});
 
     layer._bindTimeUpdates();
     expect(layer.frameCallbackId).toBe(1);
@@ -212,6 +217,131 @@ describe('VideoMapLayer', () => {
     expect(videoElement.requestVideoFrameCallback).toHaveBeenCalledTimes(31);
     expect(layer.fire).toHaveBeenCalledWith('timeupdate', { time: 30 });
     expect(layer._fireVideoStats).toHaveBeenCalledWith(videoElement, 30);
+  });
+
+  it('repaints the map only for decoded source frames and restores source behavior on removal', () => {
+    const videoMap = createVideoMap();
+    const layer = new VideoMapLayer(videoMap);
+    let frameCallback;
+    let callbackId = 0;
+    const videoElement = {
+      requestVideoFrameCallback: jasmine.createSpy('requestVideoFrameCallback').and.callFake((callback) => {
+        frameCallback = callback;
+        return ++callbackId;
+      }),
+      cancelVideoFrameCallback: jasmine.createSpy('cancelVideoFrameCallback')
+    };
+    const hasTransition = jasmine.createSpy('hasTransition').and.returnValue(true);
+    const source = {
+      getVideo: () => videoElement,
+      hasTransition,
+      on: jasmine.createSpy('on'),
+      off: jasmine.createSpy('off')
+    };
+
+    layer._bindSourceFrameRendering(source, videoMap.map);
+
+    expect(source.hasTransition()).toBe(false);
+    frameCallback();
+    expect(videoMap.map.triggerRepaint).toHaveBeenCalledTimes(1);
+    expect(videoElement.requestVideoFrameCallback).toHaveBeenCalledTimes(2);
+
+    layer._stopSourceFrameRendering();
+
+    expect(videoElement.cancelVideoFrameCallback).toHaveBeenCalledWith(2);
+    expect(source.hasTransition).toBe(hasTransition);
+  });
+
+  it('uses one video frame callback for source repaint and time updates', () => {
+    const videoMap = createVideoMap();
+    const layer = new VideoMapLayer(videoMap);
+    let frameCallback;
+    let callbackId = 0;
+    const videoElement = {
+      requestVideoFrameCallback: jasmine.createSpy('requestVideoFrameCallback').and.callFake((callback) => {
+        frameCallback = callback;
+        return ++callbackId;
+      }),
+      cancelVideoFrameCallback: jasmine.createSpy('cancelVideoFrameCallback')
+    };
+    layer.video = { tech: () => ({ el: () => videoElement }) };
+    const source = {
+      getVideo: () => videoElement,
+      hasTransition: () => true,
+      on: jasmine.createSpy('on'),
+      off: jasmine.createSpy('off')
+    };
+    spyOn(layer, 'fire');
+
+    layer._bindSourceFrameRendering(source, videoMap.map);
+    layer.on('timeupdate', () => {});
+
+    expect(videoElement.requestVideoFrameCallback).toHaveBeenCalledTimes(1);
+    frameCallback(0, { mediaTime: 1 });
+    expect(videoMap.map.triggerRepaint).toHaveBeenCalledTimes(1);
+    expect(layer.fire).toHaveBeenCalledWith('timeupdate', { time: 1 });
+    expect(videoElement.requestVideoFrameCallback).toHaveBeenCalledTimes(2);
+
+    layer.remove();
+  });
+
+  it('removes pending source listeners when removed before the source video is ready', () => {
+    const layer = new VideoMapLayer(createVideoMap());
+    let sourceDataHandler;
+    const source = {
+      getVideo: () => null,
+      hasTransition: () => true,
+      on: jasmine.createSpy('on').and.callFake((type, handler) => { sourceDataHandler = handler; }),
+      off: jasmine.createSpy('off')
+    };
+
+    layer._bindSourceFrameRendering(source, layer.map);
+    layer._stopSourceFrameRendering();
+
+    expect(sourceDataHandler).toEqual(jasmine.any(Function));
+    expect(source.off).toHaveBeenCalledWith('data', sourceDataHandler);
+  });
+
+  it('keeps Mapbox repaint behavior when decoded frame callbacks are unavailable', () => {
+    const layer = new VideoMapLayer(createVideoMap());
+    const hasTransition = jasmine.createSpy('hasTransition').and.returnValue(true);
+    const source = {
+      getVideo: () => ({}),
+      hasTransition,
+      on: jasmine.createSpy('on'),
+      off: jasmine.createSpy('off')
+    };
+
+    layer._bindSourceFrameRendering(source, layer.map);
+
+    expect(source.hasTransition).toBe(hasTransition);
+    expect(source.on).not.toHaveBeenCalled();
+  });
+
+  it('does not install a per-frame callback when no time or stats events are observed', () => {
+    const layer = new VideoMapLayer(createVideoMap());
+    const videoElement = {
+      requestVideoFrameCallback: jasmine.createSpy('requestVideoFrameCallback')
+    };
+    layer.video = { tech: () => ({ el: () => videoElement }) };
+
+    layer._bindTimeUpdates();
+
+    expect(videoElement.requestVideoFrameCallback).not.toHaveBeenCalled();
+    expect(layer.frameCallbackId).toBeUndefined();
+  });
+
+  it('starts time updates when a listener is added after the video is ready', () => {
+    const layer = new VideoMapLayer(createVideoMap());
+    const videoElement = {
+      requestVideoFrameCallback: jasmine.createSpy('requestVideoFrameCallback').and.returnValue(1)
+    };
+    layer.video = { tech: () => ({ el: () => videoElement }) };
+    layer._bindTimeUpdates();
+
+    layer.on('timeupdate', () => {});
+
+    expect(videoElement.requestVideoFrameCallback).toHaveBeenCalledTimes(1);
   });
 
   it('reports playback quality or falls back to webkit counters', () => {
@@ -291,7 +421,8 @@ describe('VideoMapLayer', () => {
     videoElement.cancelVideoFrameCallback = jasmine.createSpy('cancelVideoFrameCallback');
     document.body.appendChild(videoElement);
     const timeUpdateHandler = jasmine.createSpy('timeUpdateHandler');
-    layer.frameCallbackId = 7;
+    layer._frameCallbackId = 7;
+    layer._frameCallbackElement = videoElement;
     layer.timeUpdateHandler = timeUpdateHandler;
     layer.video = {
       tech: () => ({ el: () => videoElement }),
@@ -320,7 +451,7 @@ describe('VideoMapLayer', () => {
     layer._statsFrameCount = 29;
     update(0, { mediaTime: 1 });
     expect(videoElement.requestVideoFrameCallback.calls.count()).toBe(1);
-    expect(videoElement.cancelVideoFrameCallback).toHaveBeenCalled();
+    expect(videoElement.cancelVideoFrameCallback).not.toHaveBeenCalled();
     expect(layer.video).toBeNull();
   });
 

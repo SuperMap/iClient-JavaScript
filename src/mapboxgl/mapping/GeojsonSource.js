@@ -1,5 +1,7 @@
-import cloneDeep from 'lodash.clonedeep';
+import rfdc from 'rfdc';
 import { transformVideoMapGeoJSON } from './utils/clipVideoMapGeometry';
+
+const clone = rfdc();
 
 /**
  * @class GeojsonSource
@@ -26,7 +28,7 @@ export default class GeojsonSource {
     }
     this.id = id;
     this.source = source;
-    this.originalData = cloneDeep(source.data);
+    this.originalData = clone(source.data);
     const newData = this._transformData(this.originalData);
     source.data = newData;
     this.map.addSource(id, source);
@@ -46,12 +48,12 @@ export default class GeojsonSource {
    * @param {Object} data - GeoJSON 数据。
    */
   setData(data) {
-    this.originalData = cloneDeep(data);
+    this.originalData = clone(data);
     this.update();
   }
 
   getData() {
-    return cloneDeep(this.originalData);
+    return clone(this.originalData);
   }
 
   _transformData(data) {

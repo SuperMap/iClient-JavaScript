@@ -91,6 +91,55 @@ describe('common_VideoFrameProcessor', () => {
         matrices.forEach((matrix) => expect(matrix.delete.calls.count()).toBe(1));
     });
 
+    it('uses the internal worker for frame warping when available', async () => {
+        const script = document.createElement('script');
+        script.src = 'opencv.js';
+        document.head.appendChild(script);
+        const worker = {
+            postMessage: jasmine.createSpy('postMessage'),
+            terminate: jasmine.createSpy('terminate')
+        };
+        spyOn(window, 'Worker').and.returnValue(worker);
+        spyOn(URL, 'createObjectURL').and.returnValue('blob:video-frame-worker');
+        spyOn(URL, 'revokeObjectURL');
+        try {
+            await processor.init(4, 4, parameters, extent);
+            const video = document.createElement('canvas');
+            video.width = video.height = 4;
+            video.getContext('2d').fillRect(0, 0, 4, 4);
+            const output = document.createElement('canvas');
+            output.width = output.height = 4;
+
+            processor.render(video, output, 0.5);
+            expect(cv.warpPerspective).toHaveBeenCalledTimes(1);
+            worker.onmessage({ data: { type: 'ready' } });
+            const message = worker.postMessage.calls.mostRecent().args[0];
+            expect(message.type).toBe('frame');
+            expect(message.mediaTime).toBe(0.5);
+            expect(message.transformKey).toBe(processor._workerTransformKey);
+
+            const pixels = new Uint8ClampedArray(4 * 4 * 4);
+            pixels.fill(255);
+            worker.onmessage({
+                data: {
+                    type: 'frame',
+                    frameId: message.frameId,
+                    mediaTime: 0.5,
+                    transformKey: message.transformKey,
+                    width: 4,
+                    height: 4,
+                    buffer: pixels.buffer
+                }
+            });
+            expect(output.getContext('2d').getImageData(1, 1, 1, 1).data[3]).toBe(255);
+        } finally {
+            processor.dispose();
+            script.remove();
+        }
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
+        expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:video-frame-worker');
+    });
+
     it('applies the video pixel clipping before reading a frame', async () => {
         await processor.init(4, 4, parameters, extent, [[1, 0], [3, 0], [3, 4], [1, 4]]);
         var video = document.createElement('canvas');

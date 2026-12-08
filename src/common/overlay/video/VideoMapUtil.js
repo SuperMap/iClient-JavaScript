@@ -174,13 +174,22 @@ export function interpolateCameraPose(prev, next, ratio) {
   };
 }
 
+const CAMERA_POSE_FIELDS = ['pitch', 'roll', 'yaw', 'x', 'y', 'z', 'fovX', 'fovY', 'centerX', 'centerY'];
+
+export function areCameraPosesEqual(previous, next) {
+  return !!previous && !!next && CAMERA_POSE_FIELDS.every((field) => previous[field] === next[field]);
+}
+
 /**
+ * @private
  * 解析当前时间应使用的相机姿态。
- * 若处于短时大角度航向快转中，在接近终点前始终使用起点 A。
- * 不能按相邻 20°/45° 关键帧成对切换，否则画面只转到约 20° 就会用到下一帧朝向。
- * 等速连续转向（每步角度很小）不视为快转，直接插值。
+ * 航向快转保持起点姿态的策略可按调用方需求关闭，改为连续插值。
+ * @param {Array} params 相机姿态序列。
+ * @param {number} time 当前视频时间（秒）。
+ * @param {Object} [options] 姿态解析选项。
+ * @param {boolean} [options.holdHeadingSweep=true] 快速航向变化期间是否保持起点姿态。
  */
-export function resolveCameraPose(params, time) {
+export function resolveCameraPose(params, time, options = {}) {
   if (!params || !params.length) {
     return null;
   }
@@ -189,10 +198,12 @@ export function resolveCameraPose(params, time) {
   const next = params[index + 1] || prev;
   const dt = (next.time || 0) - (prev.time || 0);
   const ratio = dt > 0 ? (time - prev.time) / dt : 0;
-  const sweep = findHeadingSweep(params, index);
-  if (sweep) {
-    const r = sweep.span > 0 ? (time - sweep.start.time) / sweep.span : 1;
-    return r >= HEADING_SWEEP_HOLD_RATIO ? sweep.end : sweep.start;
+  if (!options || options.holdHeadingSweep !== false) {
+    const sweep = findHeadingSweep(params, index);
+    if (sweep) {
+      const r = sweep.span > 0 ? (time - sweep.start.time) / sweep.span : 1;
+      return r >= HEADING_SWEEP_HOLD_RATIO ? sweep.end : sweep.start;
+    }
   }
   return interpolateCameraPose(prev, next, ratio);
 }
