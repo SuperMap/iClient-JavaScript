@@ -27,7 +27,6 @@
  */
 
 import proj4 from 'proj4';
-import { Lang } from '@supermapgis/iclient-common/lang/Lang';
 
 const DEFAULT_VIDEO_WIDTH = 1920;
 const DEFAULT_VIDEO_HEIGHT = 1080;
@@ -88,7 +87,7 @@ function parseUserData(userData) {
 
 /**
  * @private
- * @description 判断坐标是否落在经纬度范围内，用于提示 EPSG:3857 配置下疑似误传的经纬度。
+ * @description 判断坐标数值是否落在经纬度范围内，不能据此确定坐标系。
  * @param {number} x - 横坐标。
  * @param {number} y - 纵坐标。
  * @returns {boolean} 是否为经纬度。
@@ -109,22 +108,6 @@ export function normalizeSeiProjection(projection) {
     throw new RangeError(`Unsupported SEI projection: ${sourceProjection}. Supported projections are EPSG:3857 and EPSG:4326.`);
   }
   return sourceProjection;
-}
-
-let _warnedPosePrjMismatch = false;
-
-/**
- * @private
- * @description 相机坐标要求 EPSG:3857，命中经纬度范围时说明服务端 SEI 坐标系不符，只提示一次避免刷屏。
- * @param {number} x - 横坐标。
- * @param {number} y - 纵坐标。
- */
-function warnPosePrjMismatch(x, y) {
-  if (_warnedPosePrjMismatch) {
-    return;
-  }
-  _warnedPosePrjMismatch = true;
-  console.warn(Lang.i18n('msg_videoMapSeiPosePrjMismatch'), [x, y]);
 }
 
 /**
@@ -203,9 +186,6 @@ export function normalizeSeiPose(pose, projection) {
     }
     normalized.x = projected[0];
     normalized.y = projected[1];
-  } else if (isLngLatCoordinate(x, y)) {
-    warnPosePrjMismatch(x, y);
-    return null;
   }
   const corners = formatSeiExtent(normalized.extent);
   if (corners) {

@@ -29,6 +29,17 @@ describe('common video SEI modules', () => {
         expect(parsed.clipRegion).toEqual([[0, 0], [1920, 0], [1920, 1080], [0, 1080]]);
     });
 
+    it('ingests small EPSG:3857 camera coordinates from SEI samples without treating them as longitude and latitude', () => {
+        const timeline = new SeiPoseTimeline();
+        const coordinates = [[100, 50], [-180, -90], [0, 0]];
+        const added = timeline.ingest({
+            frag: { sn: 1, start: 0 },
+            samples: coordinates.map(([x, y], index) => sample(index, { x, y }))
+        }, { seiProjection: 'EPSG:3857' });
+
+        expect(added.map(({ x, y }) => [x, y])).toEqual(coordinates);
+    });
+
     it('deduplicates fragments and calibrates PTS against the actual MSE buffer origin', () => {
         const timeline = new SeiPoseTimeline();
         const fragment = { frag: { sn: 0, start: 100, duration: 1 }, samples: [sample(100), sample(100.1)] };
@@ -233,6 +244,17 @@ describe('common VideoSei session', () => {
         expect(added[0].y).toBeCloseTo(3503549.8435043753, 5);
         expect(session.push([null, { ...pose, x: 120, y: 30, time: 5 }]).length).toBe(1);
         expect(session.timeline.size).toBe(1);
+    });
+
+    it('accepts small EPSG:3857 coordinates when manually injecting SEI poses', () => {
+        const session = create({ url: undefined, seiProjection: 'EPSG:3857' });
+        const added = session.push([
+            { ...pose, x: 100, y: 50, time: 1 },
+            { ...pose, x: 0, y: 0, time: 2 }
+        ]);
+
+        expect(added.map(({ x, y, time }) => [x, y, time])).toEqual([[100, 50, 1], [0, 0, 2]]);
+        expect(session.timeline.size).toBe(2);
     });
 
     it('throttles malformed sample notifications without dropping subsequent valid poses', () => {
