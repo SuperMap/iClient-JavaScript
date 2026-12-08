@@ -12,7 +12,7 @@ describe('ServiceBoundsUtil', () => {
   const WKT_4548 = 'PROJCS["China_2000_3_DEGREE_GK_Zone_39N",GEOGCS["GCS_China_2000",DATUM["D_China_2000",SPHEROID["CGCS2000",6378137.0,298.257222101,AUTHORITY["EPSG","7044"]]],PRIMEM["Greenwich",0.0,AUTHORITY["EPSG","8901"]],UNIT["DEGREE",0.017453292519943295],AUTHORITY["EPSG","4490"]],PROJECTION["Transverse_Mercator",AUTHORITY["EPSG","9807"]],PARAMETER["False_Easting",500000.0],PARAMETER["False_Northing",0.0],PARAMETER["Central_Meridian",117.0],PARAMETER["Latitude_Of_Origin",0.0],PARAMETER["Scale_Factor",1.0],UNIT["METER",1.0],AUTHORITY["EPSG","4548"]]';
 
   const datas = [{
-    url: 'http://example.com/iserver/rest/data/datasources/name/World',
+    url: 'http://example.com/iserver/rest/data/datasources/World',
     datasets: [
       { msDatasetId: 'structured-1', datasetId: '123' },
       { msDatasetId: 'rest-1', datasetName: 'countries' },
@@ -252,7 +252,7 @@ describe('ServiceBoundsUtil', () => {
 
         expect(bounds).toEqual([10, 20, 30, 40]);
         expect(fetchSpy.calls.mostRecent().args[0]).toBe(
-          'http://example.com/iserver/rest/data/datasources/name/World/datasets/name/countries?token=abc'
+          'http://example.com/iserver/rest/data/datasources/World/datasets/countries.json?token=abc'
         );
       });
 
