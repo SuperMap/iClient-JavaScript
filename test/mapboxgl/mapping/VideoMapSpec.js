@@ -80,6 +80,7 @@ describe('mapboxgl_videoMap', () => {
     var url = videoUrl;
     var videoMap = new VideoMap({
       url: url,
+      player: createVideojsPlayer().player,
       opencv: cv,
       interval: 0.2,
       vectorUpdateInterval: 0.05,
@@ -139,6 +140,7 @@ describe('mapboxgl_videoMap', () => {
   it('getVideoBounds returns the closed EPSG:4326 footprint polygon', (done) => {
     var videoMap = new VideoMap({
       url: videoUrl,
+      player: createVideojsPlayer().player,
       opencv: cv,
       videoParameters: {
         fovX: 84,
@@ -177,6 +179,7 @@ describe('mapboxgl_videoMap', () => {
     var url = videoUrl;
     var videoMap = new VideoMap({
       url: url,
+      player: createVideojsPlayer().player,
       opencv: cv,
       videoParameters: {
         fovX: 84,
@@ -242,6 +245,7 @@ describe('mapboxgl_videoMap', () => {
     var url = videoUrl;
     var videoMap = new VideoMap({
       url: url,
+      player: createVideojsPlayer().player,
       opencv: cv,
       videoParameters: {
         fovX: 84,
@@ -316,6 +320,7 @@ describe('mapboxgl_videoMap', () => {
   it('play pause', (done) => {
     var videoMap = new VideoMap({
       url: videoUrl,
+      player: createVideojsPlayer().player,
       opencv: cv,
       videoParameters: {
         fovX: 84,
@@ -345,6 +350,7 @@ describe('mapboxgl_videoMap', () => {
   it('draw point line polygon', (done) => {
     var videoMap = new VideoMap({
       url: videoUrl,
+      player: createVideojsPlayer().player,
       opencv: cv,
       videoParameters: {
         fovX: 84,
@@ -424,6 +430,7 @@ describe('mapboxgl_videoMap', () => {
   it('draw select and delete', (done) => {
     var videoMap = new VideoMap({
       url: videoUrl,
+      player: createVideojsPlayer().player,
       opencv: cv,
       videoParameters: {
         fovX: 84,
@@ -791,6 +798,8 @@ describe('mapboxgl video map player lifecycle', () => {
       external.events.dispatchEvent(new Event('canplay'));
       external.video.dispatchEvent(new Event('canplay'));
       expect(loaded.calls.count()).toBe(1);
+      owner.videoMapLayer.on('timeupdate', () => {});
+      expect(external.video.requestVideoFrameCallback).toHaveBeenCalled();
       owner.destroy();
       owner = null;
       expect(external.player.dispose).not.toHaveBeenCalled();

@@ -1,6 +1,7 @@
 import { VideoLayer } from '../../../src/mapboxgl/overlay/VideoLayer';
 import mapboxgl from 'mapbox-gl';
 import mbglmap, { revertCRS } from '../../tool/mock_mapboxgl_map';
+import { createVideoElement, createVideojsPlayer } from '../../tool/VideoPlayerMock';
 var url = GlobeParameter.ChinaURL + '/zxyTileImage.png?z={z}&x={x}&y={y}';
 var videoUrl = 'base/resources/data/test.mp4';
 describe('mapboxgl_VideoLayer', () => {
@@ -54,7 +55,7 @@ describe('mapboxgl_VideoLayer', () => {
           },
           inv: function () { },
           delete: function () { },
-          data64F: [200, 100],
+          data64F: [1, 0, 0, 0, 1, 0, 0, 0, 1],
           cols: 2,
           rows: 2,
           data: [1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4, 1, 2, 3, 4]
@@ -136,6 +137,7 @@ describe('mapboxgl_VideoLayer', () => {
     spyOn(cv, 'warpPerspective');
     var videoLayer = new VideoLayer({
       url: url,
+      player: createVideojsPlayer(createVideoElement(1920, 1080)).player,
       opencv: cv,
       clipRegion: [
         [0, 0],
@@ -178,6 +180,7 @@ describe('mapboxgl_VideoLayer', () => {
     var url = videoUrl;
     var videoLayer = new VideoLayer({
       url: url,
+      player: createVideojsPlayer(createVideoElement(1920, 1080)).player,
       opencv: cv,
       clipRegion: [
         [0, 0],
@@ -268,6 +271,7 @@ describe('mapboxgl_VideoLayer', () => {
     const videoLayer = new VideoLayer({ 
       opencv: cv, 
       url: videoUrl, 
+      player: createVideojsPlayer(createVideoElement(1920, 1080)).player,
       clipRegion: [
         [0, 0],
         [1920, 0],
@@ -305,6 +309,7 @@ describe('mapboxgl_VideoLayer', () => {
     const videoLayer = new VideoLayer({ 
       opencv: cv, 
       url: videoUrl, 
+      player: createVideojsPlayer(createVideoElement(1920, 1080)).player,
       clipRegion: [
         [0, 0],
         [1920, 0],
@@ -396,6 +401,7 @@ describe('mapboxgl_VideoLayer', () => {
     const videoLayer = new VideoLayer({
       opencv: cv,
       url: videoUrl,
+      player: createVideojsPlayer(createVideoElement(1920, 1080)).player,
       clipRegion: [
         [0, 0],
         [1920, 0],

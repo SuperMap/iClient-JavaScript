@@ -3,6 +3,7 @@ import { VideoMapDrawControl } from '../../../src/mapboxgl/control/VideoMapDrawC
 import { Lang } from '../../../src/common/lang/Lang';
 import mapboxgl from 'mapbox-gl';
 import mbglmap, { revertCRS } from '../../tool/mock_mapboxgl_map';
+import { createVideojsPlayer } from '../../tool/VideoPlayerMock';
 
 var videoUrl = 'base/resources/data/test.mp4';
 
@@ -80,6 +81,7 @@ describe('mapboxgl_VideoMapDrawControl', () => {
   function createVideoMap() {
     return new VideoMap({
       url: videoUrl,
+      player: createVideojsPlayer().player,
       opencv: cv,
       videoParameters: {
         fovX: 84,
