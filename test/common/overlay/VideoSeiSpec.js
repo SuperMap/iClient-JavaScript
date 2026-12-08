@@ -1,6 +1,6 @@
 import { SeiPoseTimeline } from '../../../src/common/overlay/video/SeiPoseTimeline';
 import { SeiPoseTimeline as MapboxTimeline } from '../../../src/mapboxgl/mapping/utils/SeiPoseTimeline';
-import { SeiHlsSource, SEI_HLS_EVENTS } from '../../../src/common/overlay/video/SeiHlsSource';
+import { SeiHlsSource, SEI_HLS_EVENTS, isSeiHlsAvailable } from '../../../src/common/overlay/video/SeiHlsSource';
 import { SeiHlsSource as MapboxSource } from '../../../src/mapboxgl/mapping/utils/SeiHlsSource';
 import { parseSeiSample } from '../../../src/common/overlay/video/seiParser';
 import { resolveCameraPose } from '../../../src/common/overlay/video/VideoMapUtil';
@@ -16,6 +16,27 @@ describe('common video SEI modules', () => {
         expect(MapboxTimeline).toBe(SeiPoseTimeline);
         expect(MapboxSource).toBe(SeiHlsSource);
         expect(mapboxParser).toBe(parseSeiSample);
+    });
+
+    it('reports an invalid HLS dependency without attempting to use it', () => {
+        const originalIsSupported = Hls.isSupported;
+        const error = spyOn(console, 'error');
+        try {
+            Hls.isSupported = undefined;
+            expect(isSeiHlsAvailable()).toBe(false);
+            expect(error).toHaveBeenCalledWith(
+                '[SEI] hls.js is missing or invalid. Load hls.js (global Hls) before iClient to enable SEI camera parameters.'
+            );
+        } finally {
+            Hls.isSupported = originalIsSupported;
+        }
+    });
+
+    it('does not report a missing HLS dependency when browser support is unavailable', () => {
+        spyOn(Hls, 'isSupported').and.returnValue(false);
+        const error = spyOn(console, 'error');
+        expect(isSeiHlsAvailable()).toBe(false);
+        expect(error).not.toHaveBeenCalled();
     });
 
     it('normalizes geographic extent and keeps the video clipping coordinates in pixels', () => {

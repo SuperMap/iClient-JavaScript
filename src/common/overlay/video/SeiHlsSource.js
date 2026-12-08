@@ -67,6 +67,7 @@ export function isMseSupported() {
  */
 export function isSeiHlsAvailable() {
   if (!Hls || typeof Hls !== 'function' || typeof Hls.isSupported !== 'function') {
+    console.error('[SEI] hls.js is missing or invalid. Load hls.js (global Hls) before iClient to enable SEI camera parameters.');
     return false;
   }
   try {
