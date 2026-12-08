@@ -148,6 +148,16 @@
         if (inArray(includes, 'tensorflow')) {
             inputScript(libsurl + '/tensorflow/3.9.0/tf.min.js');
         }
+        if (inArray(includes, 'videojs')) {
+            inputCSS(libsurl + '/video-js/7.10.2/video-js.min.css');
+            inputScript(libsurl + '/video-js/7.10.2/video.min.js');
+        }
+        if (inArray(includes, 'hls')) {
+          inputScript(libsurl + '/hls/1.7.4/hls.min.js');
+        }
+        if (inArray(includes, 'opencv')) {
+            inputScript(libsurl + '/opencv/3.4/opencv.js');
+        }
 
         // iclient
         if (!inArray(excludes, 'iclient-leaflet')) {

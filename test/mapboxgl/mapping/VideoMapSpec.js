@@ -1,6 +1,9 @@
 import { VideoMap } from '../../../src/mapboxgl/mapping/VideoMap';
 import mapboxgl from 'mapbox-gl';
 import mbglmap, { revertCRS } from '../../tool/mock_mapboxgl_map';
+import { SeiHlsSource } from '../../../src/common/overlay/video/SeiHlsSource';
+import CoordTransfer from '../../../src/common/overlay/video/CoordTransfer';
+import { createVideojsPlayer } from '../../tool/VideoPlayerMock';
 var videoUrl = 'base/resources/data/test.mp4';
 describe('mapboxgl_videoMap', () => {
   var originalTimeout;
@@ -496,6 +499,115 @@ function makeCoveragePose(time, offset) {
 }
 
 describe('VideoMap focused coverage', () => {
+  it('waits for SEI readiness, honors throttling, and ignores empty pose windows', () => {
+    const videoMap = createVideoMapForCoverage();
+    videoMap._updateSeiAtTime(1);
+    const sliceAround = jasmine.createSpy('sliceAround').and.returnValue([]);
+    videoMap.coordTransfer = {};
+    videoMap.seiTimeline = { sliceAround };
+    videoMap.seiOffset = 0;
+    videoMap.vectorUpdateInterval = 0.5;
+    videoMap.applyCameraPose = jasmine.createSpy('applyCameraPose');
+    videoMap.pendingVectorUpdate = true;
+    videoMap._updateSeiAtTime(1);
+    videoMap.pendingVectorUpdate = false;
+    videoMap.currentTime = 1;
+    videoMap.lastVectorUpdateTime = 1;
+    videoMap._updateSeiAtTime(1.25);
+    videoMap.lastVectorUpdateTime = -Infinity;
+    videoMap._updateSeiAtTime(2);
+
+    expect(sliceAround).toHaveBeenCalledOnceWith(2);
+    expect(videoMap.applyCameraPose).not.toHaveBeenCalled();
+    expect(videoMap.fire).not.toHaveBeenCalled();
+  });
+
+  it('clears the cached SEI pose when its timeline is reset', () => {
+    spyOn(VideoMap.prototype, '_createMap').and.returnValue(new Promise(() => {}));
+    const videoMap = new VideoMap({ opencv: {}, parametersSource: 'SEI' });
+    videoMap._lastSeiPose = makeCoveragePose(0, 0);
+
+    videoMap.getSeiTimeline().clear();
+
+    expect(videoMap._lastSeiPose).toBeNull();
+    videoMap.destroy();
+  });
+
+  it('uses the SEI offset for lookup and resumes updates after a rewind', () => {
+    const videoMap = createVideoMapForCoverage();
+    const initialPoses = [makeCoveragePose(2, 0), makeCoveragePose(3, 0)];
+    const rewoundPoses = [makeCoveragePose(1, 1), makeCoveragePose(2, 1)];
+    videoMap.coordTransfer = {};
+    videoMap.seiTimeline = {
+      sliceAround: jasmine.createSpy('sliceAround').and.returnValues(initialPoses, rewoundPoses)
+    };
+    videoMap.vectorUpdateInterval = 1;
+    videoMap.currentTime = 0;
+    videoMap.lastVectorUpdateTime = 0;
+    videoMap.applyCameraPose = jasmine.createSpy('applyCameraPose').and.callFake(() => {
+      videoMap.lastVectorUpdateTime = videoMap.currentTime;
+    });
+
+    expect(videoMap.setSeiOffset('1')).toBe(videoMap);
+    videoMap._updateSeiAtTime(1.5);
+    videoMap._updateSeiAtTime(0.5);
+
+    expect(videoMap.seiTimeline.sliceAround.calls.allArgs()).toEqual([[2.5], [1.5]]);
+    expect(videoMap.applyCameraPose).toHaveBeenCalledTimes(2);
+    expect(videoMap.currentTime).toBe(1.5);
+    expect(videoMap.lastVectorUpdateTime).toBe(1.5);
+  });
+
+  it('forwards parsed SEI samples and invalid-sample events through VideoMap', () => {
+    spyOn(VideoMap.prototype, '_createMap').and.returnValue(new Promise(() => {}));
+    const pose = makeCoveragePose(0, 0);
+    const videoMap = new VideoMap({
+      opencv: {},
+      parametersSource: 'SEI',
+      seiParser: (sample) => sample.valid ? pose : null
+    });
+    const data = jasmine.createSpy('videoparametersei');
+    const invalid = jasmine.createSpy('seiinvalid');
+    videoMap.on('videoparametersei', data);
+    videoMap.on('seiinvalid', invalid);
+
+    videoMap._handleSeiPayload({
+      frag: { sn: 1, start: 0, duration: 1 },
+      samples: [{ pts: 0, valid: true }]
+    });
+    videoMap._handleSeiPayload({
+      frag: { sn: 2, start: 1, duration: 1 },
+      samples: [{ pts: 1, valid: false }]
+    });
+
+    expect(data).toHaveBeenCalledWith(jasmine.objectContaining({
+      frag: jasmine.objectContaining({ sn: 1 }),
+      samples: jasmine.any(Array),
+      poses: jasmine.any(Array)
+    }));
+    expect(invalid).toHaveBeenCalledWith(jasmine.objectContaining({
+      sample: jasmine.objectContaining({ valid: false })
+    }));
+    videoMap.destroy();
+  });
+
+  it('skips redundant SEI vector updates for an unchanged camera pose', () => {
+    const videoMap = createVideoMapForCoverage();
+    const pose = makeCoveragePose(0, 0);
+    videoMap.coordTransfer = {};
+    videoMap.seiTimeline = { sliceAround: () => [pose, makeCoveragePose(1, 0)] };
+    videoMap.vectorUpdateInterval = 0.1;
+    videoMap.seiOffset = 0;
+    videoMap.applyCameraPose = jasmine.createSpy('applyCameraPose');
+
+    videoMap._updateSeiAtTime(0);
+    videoMap._updateSeiAtTime(0.1);
+
+    expect(videoMap.applyCameraPose).toHaveBeenCalledTimes(1);
+    expect(videoMap.fire).toHaveBeenCalledWith('videoparameterupdate', { time: 0.1 });
+    expect(videoMap.lastVectorUpdateTime).toBe(0.1);
+  });
+
   it('dispatches once listeners and removes both event overloads', () => {
     const videoMap = createVideoMapForCoverage();
     const listener = jasmine.createSpy('listener');
@@ -610,5 +722,156 @@ describe('VideoMap focused coverage', () => {
     expect(videoMap._searchGroundOnVerticalEdge(4, 100, 500)).toBeNull();
     expect(videoMap._pixelToGroundSpatial).toHaveBeenCalledTimes(24);
     expect(videoMap._pixelToGroundSpatial.calls.argsFor(0)[0][1]).toBeLessThan(100);
+  });
+
+  it('rebuilds the sei hls session when restartHls is called', () => {
+    spyOn(VideoMap.prototype, '_createMap').and.returnValue(new Promise(() => {}));
+    spyOn(SeiHlsSource.prototype, 'start').and.returnValue(true);
+    const videoMap = new VideoMap({ opencv: {}, parametersSource: 'SEI', url: 'http://example.com/live.m3u8' });
+    videoMap._sei.start();
+    const source = videoMap._sei.source;
+    videoMap.pushSeiParameters(makeCoveragePose(0, 0));
+    spyOn(source, 'destroy').and.callThrough();
+    videoMap.parametersReady = true;
+    expect(videoMap.restartHls()).toBe(videoMap);
+    expect(source.destroy).toHaveBeenCalled();
+    expect(videoMap.getSeiTimeline().size).toBe(0);
+    expect(videoMap.parametersReady).toBe(false);
+    expect(videoMap._sei.source).not.toBe(source);
+    expect(videoMap._sei.source.url).toBe('http://example.com/live.m3u8');
+    expect(SeiHlsSource.prototype.start.calls.count()).toBe(2);
+    videoMap._sei.stop();
+  });
+
+  it('ignores restartHls when no sei hls session exists', () => {
+    spyOn(VideoMap.prototype, '_createMap').and.returnValue(new Promise(() => {}));
+    spyOn(SeiHlsSource.prototype, 'start').and.returnValue(true);
+    const videoMap = new VideoMap({ opencv: {}, parametersSource: 'SEI' });
+    expect(videoMap.restartHls()).toBe(videoMap);
+    expect(SeiHlsSource.prototype.start).not.toHaveBeenCalled();
+    videoMap._sei.stop();
+  });
+});
+
+describe('mapboxgl video map player lifecycle', () => {
+  let owner, map;
+  beforeEach(() => {
+    map = new mapboxgl.Evented();
+    Object.assign(map, {
+      getSource: () => null,
+      getLayer: () => null,
+      getStyle: () => ({ layers: [] }),
+      unproject: (point) => ({ lng: point[0], lat: point[1] }),
+      addSource: jasmine.createSpy('addSource'),
+      addLayer: jasmine.createSpy('addLayer'),
+      fitBounds: jasmine.createSpy('fitBounds'),
+      remove: jasmine.createSpy('remove')
+    });
+    spyOn(VideoMap.prototype, '_createMap').and.callFake(function () {
+      this.width = 400;
+      this.height = 300;
+      return Promise.resolve(map);
+    });
+    spyOn(CoordTransfer.prototype, 'init').and.callFake(function () { return Promise.resolve(this); });
+  });
+  afterEach(() => { if (owner) { owner.destroy(); owner = null; } });
+
+  [false, true].forEach((useVideojs) => {
+    it('keeps load listeners and initializes preloaded external media: videojs=' + useVideojs, async () => {
+      const external = createVideojsPlayer();
+      owner = new VideoMap({ opencv: {}, videoParameters: makeCoveragePose(0, 0), player: useVideojs ? external.player : external.video, autoplay: false });
+      const loaded = jasmine.createSpy('load');
+      owner.on('load', loaded);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(owner.getVideoElement()).toBe(external.video);
+      expect(owner.videoWidth).toBe(320);
+      expect(owner.videoHeight).toBe(180);
+      expect(owner.coordTransfer).toBeDefined();
+      expect(loaded.calls.count()).toBe(1);
+      external.events.dispatchEvent(new Event('canplay'));
+      external.video.dispatchEvent(new Event('canplay'));
+      expect(loaded.calls.count()).toBe(1);
+      owner.destroy();
+      owner = null;
+      expect(external.player.dispose).not.toHaveBeenCalled();
+      expect(external.video.cancelVideoFrameCallback).toHaveBeenCalled();
+    });
+  });
+
+  it('destroys safely before the asynchronous map and ready callbacks complete', async () => {
+    owner = new VideoMap({ opencv: {}, videoParameters: makeCoveragePose(0, 0), player: createVideojsPlayer().player });
+    owner.destroy();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(map.addSource).not.toHaveBeenCalled();
+    expect(map.remove.calls.count()).toBe(1);
+    expect(owner.getVideoElement()).toBeNull();
+  });
+
+  it('discards a superseded SEI camera and releases the current camera on destroy', async () => {
+    const cameras = [];
+    const finishes = [];
+    CoordTransfer.prototype.init.and.callFake(function () {
+      cameras.push(this);
+      spyOn(this, 'dispose').and.callThrough();
+      return new Promise((resolve) => finishes.push(() => resolve(this)));
+    });
+    owner = new VideoMap({ opencv: {}, parametersSource: 'SEI', player: createVideojsPlayer().player, autoplay: false });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    owner.getSeiTimeline().push(makeCoveragePose(0, 0));
+    owner.getSeiTimeline().clear();
+    owner.getSeiTimeline().push(makeCoveragePose(0, 1));
+    finishes[0]();
+    await Promise.resolve();
+    expect(cameras[0].dispose).toHaveBeenCalled();
+    expect(owner.isParametersReady()).toBe(false);
+    finishes[1]();
+    await Promise.resolve();
+    expect(owner.coordTransfer).toBe(cameras[1]);
+    expect(owner.isParametersReady()).toBe(true);
+    owner.destroy();
+    owner = null;
+    expect(cameras[1].dispose).toHaveBeenCalled();
+  });
+
+  it('releases a custom camera that finishes initialization after destroy', async () => {
+    let finish, camera;
+    CoordTransfer.prototype.init.and.callFake(function () {
+      camera = this;
+      spyOn(camera, 'dispose').and.callThrough();
+      return new Promise((resolve) => { finish = () => resolve(camera); });
+    });
+    owner = new VideoMap({ opencv: {}, videoParameters: makeCoveragePose(0, 0), player: createVideojsPlayer().player, autoplay: false });
+    const loaded = jasmine.createSpy('load');
+    owner.on('load', loaded);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    owner.destroy();
+    finish();
+    await Promise.resolve();
+    expect(camera.dispose).toHaveBeenCalled();
+    expect(owner.coordTransfer).toBeUndefined();
+    expect(loaded).not.toHaveBeenCalled();
+  });
+
+  it('does not notify a queued vector update after destroy or SEI reset', async () => {
+    spyOn(CoordTransfer.prototype, 'setCameraLocation');
+    owner = new VideoMap({ opencv: {}, parametersSource: 'SEI', player: createVideojsPlayer().player, autoplay: false });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    owner.getSeiTimeline().push(makeCoveragePose(0, 0));
+    await Promise.resolve();
+    let update;
+    spyOn(window, 'requestAnimationFrame').and.callFake((callback) => { update = callback; return 1; });
+    const notified = jasmine.createSpy('videoparameterupdate');
+    owner.on('videoparameterupdate', notified);
+    owner.applyCameraPose(makeCoveragePose(0, 0));
+    owner.getSeiTimeline().clear();
+    update();
+    expect(notified).not.toHaveBeenCalled();
+    expect(owner.pendingVectorUpdate).toBe(false);
+    owner.getSeiTimeline().push(makeCoveragePose(0, 1));
+    await Promise.resolve();
+    owner.applyCameraPose(makeCoveragePose(0, 1));
+    owner.destroy();
+    update();
+    expect(notified).not.toHaveBeenCalled();
   });
 });

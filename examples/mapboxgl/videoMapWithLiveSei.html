@@ -1,0 +1,190 @@
+﻿<!--********************************************************************
+* Copyright© 2000 - 2026 SuperMap Software Co.Ltd. All rights reserved.
+*********************************************************************-->
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title data-i18n="resources.title_videoMapWithLiveSei"></title>
+    <style>
+      body {
+        margin: 0;
+        padding: 0;
+      }
+      #map {
+        position: absolute;
+        top: 0;
+        bottom: 0;
+        width: 100%;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="map"></div>
+    <script type="text/javascript" include="bootstrap" src="../js/include-web.js"></script>
+    <script
+      type="text/javascript"
+      include="mapbox-gl-enhance,proj4,turf,videojs,hls,opencv"
+      src="../../dist/mapboxgl/include-mapboxgl.js"
+    ></script>
+    <!--
+      hls.js 和 video.js 一样是固定的外部库，由 include 列表引入（全局 Hls），iClient 内部固定使用该版本：
+      SEI + m3u8 时 iClient 会自行创建 hls 实例、挂载 <video>、loadSource 并监听 FRAG_PARSING_USERDATA，
+      业务只传 url + parametersSource:'SEI' 即可。
+    -->
+    <script type="text/javascript">
+      var DATA_URL = 'http://10.10.4.202:8090/iserver/services/data-demo/rest/data';
+      var DATASOURCE_NAME = 'VideoData';
+      var DATASET_NAME = 'DJI_09304';
+      var STREAM_ADDRESS = '';
+
+      var VECTOR_DATA_URL = 'http://172.16.14.44:8090/iserver/services/data-video/rest/data';
+      var VECTOR_DATASOURCE_NAME = 'TFxinqu';
+      var VECTOR_DATASET_NAMES = ['trafficGuideLine', 'road', 'building', 'landuse'];
+
+      var videoMap = null;
+      var streamAddress = '';
+
+      // 视频数据集里一条记录就是一路流：address 是服务端转出的 HLS(m3u8) 地址，
+      // 相机参数全部来自分片 SEI，这里只取播放地址。
+      function queryStreamAddress() {
+        if (STREAM_ADDRESS) {
+          return Promise.resolve(STREAM_ADDRESS);
+        }
+        var sqlParam = new mapboxgl.supermap.GetFeaturesBySQLParameters({
+          queryParameter: {
+            name: DATASET_NAME + '@' + DATASOURCE_NAME,
+            attributeFilter: 'SMID > 0'
+          },
+          datasetNames: [DATASOURCE_NAME + ':' + DATASET_NAME]
+        });
+        return new mapboxgl.supermap.FeatureService(DATA_URL).getFeaturesBySQL(sqlParam).then(function (serviceResult) {
+          var collection = serviceResult && serviceResult.result && serviceResult.result.features;
+          var features = collection && (collection.features || (Array.isArray(collection) ? collection : null));
+          if (!features || !features.length) {
+            throw new Error(resources.msg_videoMapLiveSeiNoVideoRecords + DATASET_NAME + '@' + DATASOURCE_NAME + resources.msg_videoMapLiveSeiNoVideoRecordsSuffix);
+          }
+          for (var i = features.length - 1; i >= 0; i--) {
+            var address = features[i].properties && features[i].properties.address;
+            if (address && /\.m3u8(\?|#|$)/i.test(address)) {
+              return address;
+            }
+          }
+          throw new Error(resources.msg_videoMapLiveSeiInvalidStreamAddress);
+        });
+      }
+
+      function createVideoMap() {
+        if (!window.cv || !window.cv.Mat) {
+          setTimeout(createVideoMap, 200);
+          return;
+        }
+        videoMap = new mapboxgl.supermap.VideoMap({
+          container: 'map',
+          url: streamAddress,
+          parametersSource: 'SEI',
+          seiProjection: 'EPSG:3857',
+          interval: 0.1,
+          loop: false
+        });
+
+        videoMap.on('load', function () {
+          VECTOR_DATASET_NAMES.forEach(addVectorDataset);
+          videoMap.addControl(new mapboxgl.supermap.VideoPlayControl(), 'bottom-left');
+        });
+
+        // 内部 hls.js 报错，致命错误已由 iClient 自动重连
+        videoMap.on('seistreamerror', function (e) {
+          if (!e || !e.fatal) {
+            return;
+          }
+          console.error('[SEI] ' + resources.msg_videoMapLiveSeiFatalStreamError, e);
+        });
+
+        videoMap.on('seiinvalid', function (e) {
+          console.warn('[SEI] ' + resources.msg_videoMapLiveSeiParseFailed, e.reason, e.sample);
+        });
+      }
+
+      function queryVectorFeatures(datasetName) {
+        var sqlParam = new mapboxgl.supermap.GetFeaturesBySQLParameters({
+          queryParameter: {
+            name: datasetName + '@' + VECTOR_DATASOURCE_NAME,
+            attributeFilter: 'SMID > 0'
+          },
+          targetEpsgCode: '4326',
+          datasetNames: [VECTOR_DATASOURCE_NAME + ':' + datasetName]
+        });
+        return new mapboxgl.supermap.FeatureService(VECTOR_DATA_URL).getFeaturesBySQL(sqlParam);
+      }
+
+      function getVectorLayerType(geometryType) {
+        if (geometryType === 'Point' || geometryType === 'MultiPoint') {
+          return 'circle';
+        }
+        if (geometryType === 'LineString' || geometryType === 'MultiLineString') {
+          return 'line';
+        }
+        return 'fill';
+      }
+
+      function getVectorLayerPaint(layerType) {
+        if (layerType === 'circle') {
+          return {
+            'circle-radius': 5,
+            'circle-color': '#ff5a36',
+            'circle-stroke-width': 1,
+            'circle-stroke-color': '#ffffff'
+          };
+        }
+        if (layerType === 'line') {
+          return { 'line-width': 4, 'line-color': '#ff9f1c' };
+        }
+        return { 'fill-color': '#48cae4', 'fill-opacity': 0.55 };
+      }
+
+      function addVectorDataset(datasetName) {
+        queryVectorFeatures(datasetName).then(
+          function (serviceResult) {
+            var collection = serviceResult && serviceResult.result && serviceResult.result.features;
+            var features = collection && collection.features;
+            if (!features || !features.length || !features[0].geometry) {
+              console.warn('[Vector overlay] ' + resources.msg_videoMapLiveSeiEmptyVectorDataset + datasetName);
+              return;
+            }
+            var sourceId = 'vector-overlay-source-' + datasetName;
+            var layerId = 'vector-overlay-layer-' + datasetName;
+            if (videoMap.getSource(sourceId)) {
+              return;
+            }
+            var layerType = getVectorLayerType(features[0].geometry.type);
+            videoMap.addSource(sourceId, { type: 'geojson', data: collection });
+            videoMap.addLayer({
+              id: layerId,
+              type: layerType,
+              source: sourceId,
+              paint: getVectorLayerPaint(layerType)
+            });
+          },
+          function (error) {
+            console.error('[Vector overlay] ' + resources.msg_videoMapLiveSeiVectorLoadFailed + datasetName, error);
+          }
+        );
+      }
+
+      function connect() {
+        queryStreamAddress().then(
+          function (address) {
+            streamAddress = address;
+            createVideoMap();
+          },
+          function (error) {
+            console.error('[SEI] ' + resources.msg_videoMapLiveSeiAddressQueryFailed, error);
+          }
+        );
+      }
+
+      connect();
+    </script>
+  </body>
+</html>

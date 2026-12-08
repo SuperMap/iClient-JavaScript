@@ -11,9 +11,11 @@ import {
   transformCoordReverse,
   fovXToFx,
   fovYToFy,
+  areCameraPosesEqual,
   ANGLE_SNAP_THRESHOLD,
   HEADING_SWEEP_WINDOW,
-  HEADING_SWEEP_HOLD_RATIO
+  HEADING_SWEEP_HOLD_RATIO,
+  HEADING_STEP_JUMP_THRESHOLD
 } from '../../../src/mapboxgl/mapping/utils/VideoMapUtil';
 
 function makePose(time, yaw, extra = {}) {
@@ -50,6 +52,14 @@ describe('VideoMapUtil camera pose interpolation', () => {
     expect(resolveCameraPose([prev, next], 0.5).yaw).toBeCloseTo(15, 5);
   });
 
+  it('compares camera fields while ignoring sample timestamps', () => {
+    const first = makePose(0, 10, { x: 5 });
+    const sameCamera = makePose(1, 10, { x: 5 });
+    expect(areCameraPosesEqual(first, sameCamera)).toBe(true);
+    expect(areCameraPosesEqual(first, makePose(1, 10, { x: 6 }))).toBe(false);
+    expect(areCameraPosesEqual(first, null)).toBe(false);
+  });
+
   it('single 180deg jump should stay on A until near B', () => {
     const params = [makePose(0, 0, { x: 0 }), makePose(0.2, 180, { x: 10 })];
     expect(ANGLE_SNAP_THRESHOLD).toBe(45);
@@ -81,6 +91,25 @@ describe('VideoMapUtil camera pose interpolation', () => {
     expect(resolveCameraPose(params, 0.16).yaw).toBe(0);
     expect(resolveCameraPose(params, 0.32).yaw).toBe(0);
     expect(resolveCameraPose(params, 0.35).yaw).toBe(180);
+  });
+
+  it('dense 10Hz sweep should interpolate instead of snapping', () => {
+    // 10Hz SEI：每步 0.1s 转 5°，2 秒窗口内累计 100°，但没有任何单步跳变
+    const params = [];
+    for (let i = 0; i <= 20; i++) {
+      params.push(makePose(i * 0.1, i * 5, { x: i * 5 }));
+    }
+    expect(HEADING_STEP_JUMP_THRESHOLD).toBe(20);
+    expect(findHeadingSweep(params, findParamIndexAtTime(params, 0.5))).toBeNull();
+    // 0.45s 落在 0.4s(20°) 与 0.5s(25°) 之间，应线性插值到 22.5° 而不是停在 20°
+    const pose = resolveCameraPose(params, 0.45);
+    expect(pose.yaw).toBeCloseTo(22.5, 5);
+    expect(pose.x).toBeCloseTo(22.5, 5);
+  });
+
+  it('dense sampling with a real 45deg jump should still snap', () => {
+    const params = [0, 45, 90, 135, 180].map((yaw, i) => makePose(i * 0.1, yaw));
+    expect(findHeadingSweep(params, findParamIndexAtTime(params, 0.2)).start.yaw).toBe(0);
   });
 
   it('findHeadingSweep should reject invalid, noisy and opposing input', () => {
@@ -187,6 +216,19 @@ describe('VideoMapUtil camera pose interpolation', () => {
     const result = smartTimeProcessor(0.2, data, ['yaw']);
 
     expect(result.map((item) => item.time)).toEqual([0, 0.2]);
+  });
+
+  it('smartTimeProcessor should interpolate public array extents without mutating the input', () => {
+    const data = [
+      { ...makePose(0, 10), extent: [[104, 30], [104.02, 30.02]] },
+      { ...makePose(1, 20), extent: [[104.02, 30.02], [104.04, 30.04]] }
+    ];
+    const result = smartTimeProcessor(0.5, data, ['yaw', 'extent']);
+    expect(result[1].extent[0][0]).toBeCloseTo(104.01, 8);
+    expect(result[1].extent[0][1]).toBeCloseTo(30.01, 8);
+    expect(result[1].extent[1][0]).toBeCloseTo(104.03, 8);
+    expect(result[1].extent[1][1]).toBeCloseTo(30.03, 8);
+    expect(data[0].extent).toEqual([[104, 30], [104.02, 30.02]]);
   });
 
   it('smartTimeProcessor should select the closer next frame and deduplicate samples', () => {

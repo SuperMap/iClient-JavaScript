@@ -1,14 +1,6 @@
 <!--********************************************************************
 * Copyright© 2000 - 2026 SuperMap Software Co.Ltd. All rights reserved.
 *********************************************************************-->
-<!--********************************************************************
-* 该示例需要引入
-* mapbox-gl-enhance (https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.js)
-* Turf (https://github.com/Turfjs/turf/)
-* proj4js (https://github.com/proj4js/proj4js)
-* video.js (https://github.com/videojs/video.js)
-* opencv (https://github.com/opencv/opencv)
-*********************************************************************-->
 <!DOCTYPE html>
 <html>
   <head>
@@ -55,6 +47,8 @@
             'raster-tiles': {
               type: 'raster',
               tileSize: 256,
+              // 天地图影像最高原生级别为 18，继续放大时复用该级瓦片。
+              maxzoom: 18,
               tiles: [
               'https://t4.tianditu.gov.cn/img_w/wmts?service=WMTS&request=GetTile&version=1.0.0&style=default&tilematrixSet=w&format=tiles&width=256&height=256&layer=img&tilematrix={z}&tilerow={y}&tilecol={x}&tk=1d109683f4d84198e37a38c442d68311'
               ]

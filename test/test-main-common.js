@@ -1,3 +1,9 @@
+/**common -- overlay**/
+import './common/overlay/VideoFrameProcessorSpec.js';
+import './common/overlay/VideoSeiSpec.js';
+import './common/overlay/VideoPlayerAdapterSpec.js';
+import './common/overlay/VideoFrameWorkerClientSpec.js';
+
 /**common -- iServer**/
 import './common/iServer/KnowledgeGraphServiceSpec.js';
 import './common/iServer/KnowledgeGraphEdgeParameterSpec.js';
