@@ -297,10 +297,39 @@ describe('LayerRefreshManager', () => {
       expect(targets.map((target) => target.sourceId)).toEqual(['sA1', 'sA2']);
       expect(targets.every((target) => target.bounds === 'bounds-sA1')).toBe(true);
     });
+
+    it('should request DataService dataset bounds once for duplicate vector-tile sources', async () => {
+      const datasetUrl = 'http://h/iserver/rest/data/datasources/Population/datasets/Country_R';
+      const instance = createManager({
+        layers: [{ id: 'l1', source: 's1' }, { id: 'l2', source: 's2' }],
+        sources: {
+          s1: { type: 'vector', tiles: [`${datasetUrl}/tileFeature.mvt?x={x}`] },
+          s2: { type: 'vector', tiles: [`${datasetUrl}/tileFeature.mvt?x={x}&t=2`] }
+        },
+        projectInfo: {
+          layers: [
+            { id: 'l1', layerSourceType: 'DataService', msDatasetId: 'ds1' },
+            { id: 'l2', layerSourceType: 'DataService', msDatasetId: 'ds1' }
+          ],
+          datas: [{
+            url: 'http://h/iserver/rest/data/datasources/Population',
+            datasets: [{ msDatasetId: 'ds1', datasetName: 'Country_R' }]
+          }]
+        }
+      });
+      instance._collectSourceBoundsInfo();
+      const getBounds = spyOn(instance, '_getRefreshBounds').and.resolveTo([1, 2, 3, 4]);
+      const cycle = newCycle();
+
+      await instance._getBoundsForSource('s1', cycle);
+      await instance._getBoundsForSource('s2', cycle);
+
+      expect(getBounds).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('start / stop / destroy', () => {
-    it('should schedule one timer per target and clear them on stop', () => {
+    it('should schedule one timer per target and clear them on stop', async () => {
       jasmine.clock().install();
       const instance = createManager({
         layers: [layer('l1', 's1', 1), layer('l2', 's2', 2)],
@@ -318,6 +347,9 @@ describe('LayerRefreshManager', () => {
       expect(refresh.calls.count()).toBe(1);
       expect(refresh.calls.first().args[0].layerId).toBe('l1');
 
+      // 同一数据源的刷新承诺完成后再推进时钟，避免被并发去重跳过另一个定时器
+      await Promise.resolve();
+      await Promise.resolve();
       jasmine.clock().tick(60000);
       expect(refresh.calls.count()).toBe(3);
       expect(refresh.calls.mostRecent().args[0].layerId).toBe('l1');
@@ -341,6 +373,85 @@ describe('LayerRefreshManager', () => {
       expect(instance.entries[0].timer).not.toBe(previousTimer);
       jasmine.clock().tick(60000);
       expect(refresh.calls.count()).toBe(1);
+    });
+
+    it('should schedule one timer for layers sharing one source identity and interval', () => {
+      jasmine.clock().install();
+      const instance = createManager({
+        layers: [layer('l1', 's1', 1), layer('l2', 's2', 1), layer('l3', 's3', 2)],
+        sources: { s1: { type: 'raster' }, s2: { type: 'raster' }, s3: { type: 'raster' } },
+        descriptors: {
+          s1: { type: 'supermap-structured-data', dataId: 'd1' },
+          s2: { type: 'supermap-structured-data', dataId: 'd1' },
+          s3: { type: 'supermap-structured-data', dataId: 'd2' }
+        }
+      });
+      manager = instance;
+      const refresh = spyOn(instance, '_refresh');
+
+      instance.start();
+
+      expect(instance.entries.length).toBe(2);
+      expect(instance.entries.map((entry) => entry.sourceId)).toEqual(['s1', 's3']);
+      jasmine.clock().tick(60000);
+      expect(refresh.calls.count()).toBe(1);
+      expect(refresh.calls.mostRecent().args[0].sourceId).toBe('s1');
+      jasmine.clock().tick(60000);
+      expect(refresh.calls.count()).toBe(2);
+      expect(refresh.calls.allArgs().map((args) => args[0].sourceId)).toEqual(['s1', 's3']);
+    });
+
+    it('should request DataService dataset bounds once for two vector-tile layers at the same interval', async () => {
+      jasmine.clock().install();
+      const datasetUrl = 'http://h/iserver/rest/data/datasources/Population/datasets/Country_R';
+      const instance = createManager({
+        layers: [layer('l1', 's1', 1), layer('l2', 's2', 1)],
+        sources: {
+          s1: { type: 'vector', tiles: [`${datasetUrl}/tileFeature.mvt?x={x}`] },
+          s2: { type: 'vector', tiles: [`${datasetUrl}/tileFeature.mvt?x={x}&t=2`] }
+        },
+        projectInfo: {
+          layers: [
+            { id: 'l1', layerSourceType: 'DataService', msDatasetId: 'ds1' },
+            { id: 'l2', layerSourceType: 'DataService', msDatasetId: 'ds1' }
+          ],
+          datas: [{
+            url: 'http://h/iserver/rest/data/datasources/Population',
+            datasets: [{ msDatasetId: 'ds1', datasetName: 'Country_R' }]
+          }]
+        }
+      });
+      manager = instance;
+      const getBounds = spyOn(instance, '_getRefreshBounds').and.resolveTo([1, 2, 3, 4]);
+      const repaint = spyOn(instance, '_repaintMapboxVectorTilesSource');
+
+      instance.start();
+      expect(instance.entries.length).toBe(1);
+
+      jasmine.clock().tick(60000);
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(getBounds).toHaveBeenCalledTimes(1);
+      expect(repaint.calls.count()).toBe(2);
+    });
+
+    it('should reuse an in-flight refresh for the same source identity', async () => {
+      let resolveRefresh;
+      const instance = createManager();
+      manager = instance;
+      const refresh = spyOn(instance, '_refresh').and.callFake(() => new Promise((resolve) => {
+        resolveRefresh = resolve;
+      }));
+
+      const first = instance._refreshOnce({ sourceId: 's1', layerId: 'l1', groupKey: 'data:d1' });
+      const second = instance._refreshOnce({ sourceId: 's2', layerId: 'l2', groupKey: 'data:d1' });
+
+      expect(second).toBe(first);
+      expect(refresh.calls.count()).toBe(1);
+      resolveRefresh();
+      await first;
+      expect(instance.activeRefreshes.size).toBe(0);
     });
 
     it('should mark destroyed, stop timers, and ignore queued callbacks', () => {
