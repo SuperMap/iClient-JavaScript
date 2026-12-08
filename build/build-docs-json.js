@@ -155,6 +155,11 @@ function buildJson(platform) {
         if (excludedFiles.includes(fileName)) {return;}
         
         const outputPath = path.join(outputDir, fileName);
+        fileDocs.forEach(doclet => {
+            if (doclet.meta) {
+                delete doclet.meta.path;
+            }
+        });
         fs.writeFileSync(outputPath, JSON.stringify(fileDocs, null, 2));
         allDocs.push(...fileDocs);
         count++;
