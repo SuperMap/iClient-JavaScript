@@ -201,8 +201,8 @@ async function getRestDataBounds(msDatasetId, datas, options) {
   if (!data.url || !dataset.datasetName) {
     return undefined;
   }
-  // datas.url 形如 .../rest/data/datasources/name/{数据源名}，数据集详情在 /datasets/name/{数据集名}
-  let requestUrl = Util.urlPathAppend(data.url, `/datasets/name/${dataset.datasetName}`);
+  // datas.url 形如 .../rest/data/datasources/{数据源名}，数据集详情在 /datasets/{数据集名}.json
+  let requestUrl = Util.urlPathAppend(data.url, `/datasets/${dataset.datasetName}.json`);
   const credential = data.withCredential;
   if (credential && credential.key && credential.value) {
     requestUrl = Util.urlAppend(requestUrl, `${credential.key}=${credential.value}`);

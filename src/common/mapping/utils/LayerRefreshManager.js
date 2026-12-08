@@ -222,7 +222,9 @@ export class LayerRefreshManager {
 
   /**
    * RestData 数据集地址，按 projectInfo.datas 的 data.url + datasetName 规范化为
-   * .../rest/data/datasources/{数据源名}/datasets/{数据集名}（data.url 可能带 datasources/name/ 段）。
+   * .../rest/data/datasources/{数据源名}/datasets/{数据集名}，路径中不带 name 段。
+   * data.url 可能是数据源地址（.../datasources[/name]/{数据源名}），
+   * 也可能已是数据集地址（.../datasources[/name]/{数据源名}/datasets[/name]/{数据集名}）。
    * 与 mvt 瓦片 {datasetUrl}/tileFeature.mvt 截出的地址、descriptor 拼法保持一致。
    */
   _getRestDatasetUrlByDatas(msDatasetId) {
@@ -234,9 +236,13 @@ export class LayerRefreshManager {
     if (segments.length < 2) {
       return undefined;
     }
-    const dataSourceName = segments[1].replace(/^name\//, '').replace(/\/+$/, '');
+    // 去掉 datasources 后路径中的空段与 name 段，首段即数据源名
+    const parts = segments[1].split('/').filter((item) => item && item !== 'name');
+    if (!parts.length) {
+      return undefined;
+    }
     const base = segments[0].replace(/\/+$/, '');
-    return `${base}/datasources/${dataSourceName}/datasets/${found.dataset.datasetName}`;
+    return `${base}/datasources/${parts[0]}/datasets/${found.dataset.datasetName}`;
   }
 
   /**
