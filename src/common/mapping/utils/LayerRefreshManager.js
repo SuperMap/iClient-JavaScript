@@ -8,11 +8,10 @@
  * - GeoJSON：复用上图时的请求方法重新取数后 setData。
  * 某个图层到点时，找出与其同源的全部图层一起刷新——同源不只看 sourceId（sourceId 上图时随机生成），
  * 还按瓦片地址截出的服务地址 + 子图层（source-layer）、结构化数据 id、RestData datasetUrl 判定：
- * bounds 每轮同源只从服务端取一次；mapbox 刷新是 source 级别的（每个 source 只执行一次），
- * L7 每个原生图层各刷一次；GeoJSON 要素同一轮只请求一次。各刷新方法在同一轮内写入
+ * 同源且相同间隔只建一个定时器，同一数据源的刷新不并发；mapbox 刷新是 source 级别的（每个 source 只执行一次），
+ * L7 每个原生图层各刷一次；bounds 与 GeoJSON 要素每轮同源只请求一次。各刷新方法在同一轮内写入
  * source.bounds / L7 parser.extent。来源类型取 projectInfo 的图层项（layerSourceType），
- * 数据集信息取 projectInfo.datas，服务类用瓦片地址请求。
- * 每个图层用自己的间隔刷新；地图销毁时清理全部定时器。
+ * 数据集信息取 projectInfo.datas，服务类用瓦片地址请求。地图销毁时清理全部定时器。
  */
 import { getLayerBounds, LAYER_SOURCE_TYPE } from './ServiceBoundsUtil';
 
@@ -94,6 +93,8 @@ export class LayerRefreshManager {
     this.sourceKeysCache = {};
     // 每项为 { layerId, sourceId, kind, intervalMs, timer }
     this.entries = [];
+    // 数据源键 -> 正在进行的刷新 Promise，避免同源的多个定时器并发取数
+    this.activeRefreshes = new Map();
     this.destroyed = false;
   }
 
@@ -397,11 +398,22 @@ export class LayerRefreshManager {
   start() {
     this.stop();
     this.sourceKeysCache = {};
+    this.activeRefreshes = new Map();
     this._collectSourceBoundsInfo();
+    const scheduled = new Set();
     this._collectTargets().forEach((target) => {
+      const groupKey = this._getSourceGroupKey(target.sourceId);
+      const refreshKey = `${target.intervalMs}|${groupKey}`;
+      // 同一数据集/服务下的多个渲染图层配了相同间隔时，共用一个定时器；
+      // _refresh 会按同源关系刷新该数据源的全部图层，不需要每个图层各建一个定时器。
+      if (scheduled.has(refreshKey)) {
+        return;
+      }
+      scheduled.add(refreshKey);
+      target.groupKey = groupKey;
       target.timer = setInterval(() => {
         if (!this.destroyed) {
-          this._refresh(target);
+          this._refreshOnce(target);
         }
       }, target.intervalMs);
       this.entries.push(target);
@@ -411,11 +423,42 @@ export class LayerRefreshManager {
   stop() {
     this.entries.forEach((entry) => clearInterval(entry.timer));
     this.entries = [];
+    this.activeRefreshes = new Map();
   }
 
   destroy() {
     this.destroyed = true;
     this.stop();
+  }
+
+  /**
+   * 同源分组键：与 bounds 缓存一致，优先取数据 id / datasetUrl / 服务+子图层键，
+   * 让同一来源的多个 sourceId 共用一个定时器；取不到身份时退化为 sourceId。
+   */
+  _getSourceGroupKey(sourceId) {
+    return (this._getSourceKeys(sourceId) || [])[0] || `source:${sourceId}`;
+  }
+
+  /**
+   * 同一数据源同时只允许一轮刷新在途，避免多定时器或不同间隔在同一时刻重复取数。
+   * 后来到点的定时器直接复用已有的 Promise，不额外发请求。
+   */
+  _refreshOnce(target) {
+    const groupKey = target.groupKey || this._getSourceGroupKey(target.sourceId);
+    const active = this.activeRefreshes.get(groupKey);
+    if (active) {
+      return active;
+    }
+    let promise;
+    promise = Promise.resolve(this._refresh(target))
+      .catch((error) => console.error('refresh layer failed', target.layerId, error))
+      .then(() => {
+        if (this.activeRefreshes.get(groupKey) === promise) {
+          this.activeRefreshes.delete(groupKey);
+        }
+      });
+    this.activeRefreshes.set(groupKey, promise);
+    return promise;
   }
 
   /**
