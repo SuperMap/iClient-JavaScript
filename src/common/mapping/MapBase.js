@@ -18,8 +18,8 @@ export function createMapClassExtending(SuperClass = class {}) {
       return (this._sourceListModel && this._sourceListModel.getLayerCatalog()) || [];
     }
 
-    getLayers() {
-      return (this._sourceListModel && this._sourceListModel.getLayers()) || [];
+    getLayers(removeExtral = true) {
+      return (this._sourceListModel && this._sourceListModel.getLayers(removeExtral)) || [];
     }
 
     getLegends() {

@@ -278,6 +278,27 @@ describe('SourceListV2', () => {
     done();
   });
 
+  it('_getLayerMetadata converts autoUpdateTime from milliseconds to minutes', () => {
+    const sourceListModel = Object.create(SourceListModelV2.prototype);
+
+    expect(sourceListModel._getLayerMetadata({
+      autoUpdateTime: 120000,
+      metadata: { businessId: '123' }
+    })).toEqual({
+      businessId: '123',
+      refreshInterval: 2
+    });
+    expect(sourceListModel._getLayerMetadata({
+      layerInfo: {
+        autoUpdateTime: 30000,
+        metadata: { businessId: '456' }
+      }
+    })).toEqual({
+      businessId: '456',
+      refreshInterval: 0.5
+    });
+  });
+
   it('getSelfLayers', (done) => {
     const sourceListModel = new SourceListModelV2({
       map,

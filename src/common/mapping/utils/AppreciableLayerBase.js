@@ -250,6 +250,10 @@ export class AppreciableLayerBase extends Events {
     return layersOnMap;
   }
 
+  _getLayerMetadata() {
+    throw new Error('_getLayerMetadata is not implemented');
+  }
+
   _createCommonFields(layer, layerId) {
     const layerInfo = layer.layerInfo || {};
     // type: background overlaymanager layers 只有 id
@@ -262,9 +266,9 @@ export class AppreciableLayerBase extends Events {
       CLASS_NAME,
       CLASS_INSTANCE,
       reused,
-      metadata = layer.metadata || {},
       filter
     } = layerInfo;
+    const metadata = this._getLayerMetadata(layer);
     const sourceOnMap = this.map.getSource(layer.source);
     const fields = {
       id: layerId,
@@ -283,7 +287,8 @@ export class AppreciableLayerBase extends Events {
       metadata,
       // top bottom auto
       layerOrder: metadata.SM_Layer_Order || 'auto',
-      filter
+      filter,
+      info: layer
     };
     if (layer.sourceLayer) {
       fields.renderSource.sourceLayer = layer.sourceLayer;

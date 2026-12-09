@@ -35,6 +35,11 @@ export class SourceListModelV3 extends AppreciableLayerBase {
     return this.layers.reduce((ids, item) => ids.concat(item.layerInfo.renderLayers), []);
   }
 
+  _getLayerMetadata(layer) {
+    const layerInfo = layer.layerInfo || {};
+    return layerInfo.metadata || layer.metadata || {};
+  }
+
   initLayers() {
     const layersOnMap = this._getAllLayersOnMap();
     let nextLayers = layersOnMap;
