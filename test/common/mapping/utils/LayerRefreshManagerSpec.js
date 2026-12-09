@@ -519,6 +519,28 @@ describe('LayerRefreshManager', () => {
       expect(handlers._refreshMapboxGeoJSON.calls.count()).toBe(1);
     });
 
+    it('should reach the features request for L7 geojson via the map layer info object', async () => {
+      const descriptor = { dataId: '1684503840', type: 'supermap-structured-data' };
+      const featureCollection = { type: 'FeatureCollection', features: [] };
+      const setData = jasmine.createSpy('setData');
+      const l7Layer = { setData, getSource: () => ({ parser: { type: 'geojson' } }) };
+      const instance = createManager({
+        layers: [{ id: 'l1', source: 's1', metadata: { refreshInterval: 1 } }],
+        sources: { s1: { type: 'geojson' } },
+        descriptors: { s1: descriptor },
+        util: createUtil(true)
+      });
+      instance.map = { getLayer: () => ({ id: 'l1', l7layer: l7Layer }) };
+      instance.l7LayerUtil.isL7Layer.and.callFake((item) => item.id === 'l1');
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(featureCollection);
+
+      await instance._refresh({ sourceId: 's1', layerId: 'l1', kind: REFRESH_KIND.L7_GEOJSON });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).toHaveBeenCalledTimes(1);
+      expect(setData).toHaveBeenCalledWith(featureCollection);
+    });
+
     it('should trigger a real mapbox raster repaint through the scheduled timer', async () => {
       jasmine.clock().install();
       const sourceCache = {
@@ -664,6 +686,13 @@ describe('LayerRefreshManager', () => {
 
       expect(instance._getL7Layer({ layerId: 'l1' })).toBe(l7Layer);
     });
+
+    it('should read l7layer from the info object returned by L7LayerBase.getLayer', () => {
+      const l7Layer = { setData: jasmine.createSpy('setData') };
+      const instance = createManager({ map: { getLayer: () => ({ id: 'l1', l7layer: l7Layer, reRender: () => {} }) } });
+
+      expect(instance._getL7Layer({ layerId: 'l1' })).toBe(l7Layer);
+    });
   });
 
   describe('_refreshL7Tiles', () => {
@@ -718,6 +747,28 @@ describe('LayerRefreshManager', () => {
       expect(setData.calls.first().args[1].parser.type).toBe('json');
       expect(reloadAll.calls.count()).toBe(1);
     });
+
+    it('should reload the tileset from the source rebuilt by setData', () => {
+      const setData = jasmine.createSpy('setData');
+      const oldReloadAll = jasmine.createSpy('oldReloadAll');
+      const newReloadAll = jasmine.createSpy('newReloadAll');
+      let source = { parser: { type: 'mvt' }, tileset: { reloadAll: oldReloadAll } };
+      setData.and.callFake(() => {
+        source = { parser: { type: 'mvt' }, tileset: { reloadAll: newReloadAll } };
+      });
+      const l7Layer = { setData, getSource: () => source };
+      const instance = createManager({ sources: { s1: { type: 'vector', tiles: ['http://x/{z}/{x}/{y}.mvt'] } } });
+      // 真实 map.getLayer 返回 L7LayerBase.getLayer() 的信息对象
+      instance.map = { getLayer: () => ({ id: 'l1', l7layer: l7Layer }) };
+
+      instance._refreshL7Tiles({ sourceId: 's1', layerId: 'l1', bounds: [10, 20, 30, 40] });
+
+      expect(setData).toHaveBeenCalledWith('http://x/{z}/{x}/{y}.mvt', {
+        parser: { type: 'mvt', extent: [10, 20, 30, 40] }
+      });
+      expect(newReloadAll).toHaveBeenCalled();
+      expect(oldReloadAll).not.toHaveBeenCalled();
+    });
   });
 
   describe('_refreshL7GeoJSON', () => {
@@ -757,6 +808,28 @@ describe('LayerRefreshManager', () => {
         iportalServiceProxyUrlPrefix: 'http://localhost:8190/iportal/',
         withoutFormatSuffix: true
       });
+      expect(setData).toHaveBeenCalledWith(featureCollection);
+    });
+
+    it('should request features through the WebMapV3 request method for L7 info objects', async () => {
+      const descriptor = { dataId: '1684503840', type: 'supermap-structured-data' };
+      const featureCollection = { type: 'FeatureCollection', features: [{ id: 1 }] };
+      const setData = jasmine.createSpy('setData');
+      const l7Layer = { setData, getSource: () => ({ parser: { type: 'geojson' } }) };
+      const instance = createManager({
+        options: { server: 'http://172.16.14.12:8190/iportal/' },
+        descriptors: { s1: descriptor }
+      });
+      // 真实 map.getLayer 返回 L7LayerBase.getLayer() 组装的对象，原生图层在 l7layer 字段
+      instance.map = { getLayer: () => ({ id: 'l1', l7layer: l7Layer }) };
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(featureCollection);
+
+      await instance._refreshL7GeoJSON({ sourceId: 's1', layerId: 'l1' });
+
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).toHaveBeenCalledWith(descriptor, jasmine.objectContaining({
+        server: 'http://172.16.14.12:8190/iportal/',
+        withoutFormatSuffix: true
+      }));
       expect(setData).toHaveBeenCalledWith(featureCollection);
     });
 
