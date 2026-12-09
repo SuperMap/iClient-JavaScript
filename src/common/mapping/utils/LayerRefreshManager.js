@@ -590,14 +590,19 @@ export class LayerRefreshManager {
   }
 
   /**
-   * 获取图层对应的 L7 原生图层实例。
+   * 获取图层对应的 @antv/L7 原生图层实例。
+   * mapboxgl.Map.getLayer 对 L7 叠加图层返回 L7LayerBase.getLayer() 组装的信息对象，原生实例在 l7layer 字段；
+   * 少数场景直接返回带 getL7Layer 的包装层，两种都要兼容，否则 L7 瓦片不 reload、GeoJSON 不会重新请求 features。
    */
   _getL7Layer(target) {
     const mapLayer = this.map.getLayer && this.map.getLayer(target.layerId);
-    if (!mapLayer || typeof mapLayer.getL7Layer !== 'function') {
+    if (!mapLayer) {
       return undefined;
     }
-    return mapLayer.getL7Layer();
+    if (typeof mapLayer.getL7Layer === 'function') {
+      return mapLayer.getL7Layer();
+    }
+    return mapLayer.l7layer || undefined;
   }
 
   /**
@@ -609,8 +614,9 @@ export class LayerRefreshManager {
       return;
     }
     const sourceInfo = this.sources[target.sourceId];
-    const tileUrl = sourceInfo && sourceInfo.tiles && sourceInfo.tiles[0];
     const source = l7Layer.getSource && l7Layer.getSource();
+    const tileUrl = (sourceInfo && sourceInfo.tiles && sourceInfo.tiles[0]) ||
+      (source && typeof source.data === 'string' ? source.data : undefined);
     if (tileUrl) {
       if (target.bounds && source && source.parser) {
         l7Layer.setData(tileUrl, { parser: { ...source.parser, extent: target.bounds } });
@@ -618,7 +624,9 @@ export class LayerRefreshManager {
         l7Layer.setData(tileUrl);
       }
     }
-    const tileset = source && source.tileset;
+    // setData 可能重建 L7 source/tileset，reload 必须取最新的实例，否则瓦片请求不会发出
+    const nextSource = l7Layer.getSource && l7Layer.getSource();
+    const tileset = (nextSource && nextSource.tileset) || (source && source.tileset);
     if (tileset && typeof tileset.reloadAll === 'function') {
       tileset.reloadAll();
     }
@@ -627,6 +635,8 @@ export class LayerRefreshManager {
   /**
    * 同一轮内同一数据集的 GeoJSON 要素只请求一次：同源的不同 source 条目、mapbox 与多个 L7 图层
    * 共用同一个 Promise（优先按数据 id / datasetUrl 缓存）。
+   * 请求走 WebMapV3 上图时相同的出口 l7LayerUtil.getFeaturesByWebMap，
+   * 结构化数据复用 getStructuredDataGeojsonByWebMap（items.json），RestData 复用 getRestDataGeojsonByWebMap（featureResults）。
    * 不传 cycle（单个 handler 被直接调用）时行为与原来一致，每次都重新请求。
    */
   _fetchFeatures(sourceId, descriptor, cycle) {
