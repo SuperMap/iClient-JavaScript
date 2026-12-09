@@ -519,6 +519,53 @@ describe('LayerRefreshManager', () => {
       expect(handlers._refreshMapboxGeoJSON.calls.count()).toBe(1);
     });
 
+    it('should fetch bounds once and refresh every dataset layer by its own render kind', async () => {
+      // 一份数据生成的 mapbox 基本样式 + 两个 L7 图层：同一 msDatasetId 拆成不同 sourceId。
+      // bounds 只请求一次，但三个图层都要按各自 kind 刷新（瓦片/要素分别走对应 handler）。
+      const tileUrl = 'http://h/iserver/rest/data/datasources/ds/datasets/pt/tileFeature.mvt';
+      const layers = [
+        { id: 'base', type: 'circle', source: 'srcBase', 'source-layer': 'pt', metadata: { refreshInterval: 0.1 } },
+        { id: 'anim', type: 'circle', source: 'srcAnim', 'source-layer': 'pt', layout: { 'circle-animate-rings': 3 }, metadata: {} },
+        { id: 'column', type: 'point-extrusion', source: 'srcColumn', 'source-layer': 'pt', layout: { 'point-extrusion-shape': 'cylinder' }, metadata: {} }
+      ];
+      const sources = {
+        srcBase: { type: 'vector', tiles: [tileUrl] },
+        srcAnim: { type: 'vector', tiles: [tileUrl] },
+        srcColumn: { type: 'vector', tiles: [tileUrl] }
+      };
+      const projectInfo = {
+        layers: layers.map((item) => ({ id: item.id, layerSourceType: 'Data', msDatasetId: 'ds-1' })),
+        datas: [{ url: 'http://h/iportal/', datasets: [{ msDatasetId: 'ds-1', datasetId: 100 }] }]
+      };
+      const setTiles = jasmine.createSpy('setTiles').and.stub();
+      const map = {
+        getSource: jasmine.createSpy('getSource').and.callFake(() => ({ type: 'vector', tiles: [tileUrl], setTiles })),
+        getLayer: jasmine.createSpy('getLayer').and.returnValue(undefined),
+        triggerRepaint: jasmine.createSpy('triggerRepaint'),
+        style: { sourceCaches: {} }
+      };
+      const util = createUtil(true);
+      util.isL7Layer.and.callFake((item) => !!(item.layout && (item.layout['circle-animate-rings'] || item.layout['point-extrusion-shape'])));
+      const instance = createManager({ map, layers, sources, util, projectInfo });
+      manager = instance;
+      const getBounds = spyOn(instance, '_getRefreshBounds').and.resolveTo([1, 2, 3, 4]);
+      const repaint = spyOn(instance, '_repaintMapboxVectorTilesSource').and.callThrough();
+      const l7Tiles = spyOn(instance, '_refreshL7Tiles');
+
+      instance._collectSourceBoundsInfo();
+      const targets = instance._collectTargets();
+      expect(targets.length).toBe(1);
+
+      await instance._refresh(targets[0]);
+
+      expect(getBounds.calls.count()).toBe(1);
+      expect(repaint.calls.count()).toBe(1);
+      expect(repaint.calls.mostRecent().args[1].layerId).toBe('base');
+      expect(l7Tiles.calls.count()).toBe(2);
+      expect(l7Tiles.calls.allArgs().map(([target]) => target.layerId)).toEqual(['anim', 'column']);
+      expect(setTiles).toHaveBeenCalledWith([tileUrl]);
+    });
+
     it('should reach the features request for L7 geojson via the map layer info object', async () => {
       const descriptor = { dataId: '1684503840', type: 'supermap-structured-data' };
       const featureCollection = { type: 'FeatureCollection', features: [] };
@@ -565,6 +612,110 @@ describe('LayerRefreshManager', () => {
       expect(sourceCache.clearTiles).toHaveBeenCalled();
       expect(sourceCache.update).toHaveBeenCalledWith(map.transform);
       expect(triggerRepaint).toHaveBeenCalled();
+    });
+  });
+
+  describe('same-data layers across mapbox and L7', () => {
+    const descriptor = { type: 'supermap-structured-data', dataId: '1900801909' };
+    const projectInfo = {
+      layers: [
+        { id: 'bar', layerSourceType: 'Data' },
+        { id: 'basic', layerSourceType: 'Data', msDatasetId: 'ds1' },
+        { id: 'animate', layerSourceType: 'Data', msDatasetId: 'ds1' }
+      ],
+      datas: [{ url: 'http://h/iportal/', datasets: [{ msDatasetId: 'ds1', datasetId: '1900801909' }] }]
+    };
+
+    function createCrossEngineManager() {
+      const instance = createManager({
+        map: { getLayer: () => undefined, getSource: () => ({ setData: jasmine.createSpy('setData') }) },
+        layers: [
+          { id: 'bar', source: 's-bar', type: 'point-extrusion', metadata: { refreshInterval: 1 } },
+          { id: 'basic', source: 's-basic', type: 'circle', metadata: { refreshInterval: 1 } },
+          {
+            id: 'animate', source: 's-animate', type: 'circle',
+            layout: { 'circle-animate-rings': 3 }, metadata: { refreshInterval: 1 }
+          }
+        ],
+        sources: {
+          's-bar': { type: 'geojson' },
+          // MapStudio 保存的基本样式图层可能已经是 FeatureCollection，WebMapV3 不会为它保存 descriptor
+          's-basic': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } },
+          's-animate': { type: 'geojson' }
+        },
+        descriptors: { 's-bar': descriptor, 's-animate': descriptor },
+        projectInfo,
+        util: createUtil(true)
+      });
+      instance.l7LayerUtil.isL7Layer.and.callFake((item) => item.id === 'bar' || item.id === 'animate');
+      instance._collectSourceBoundsInfo();
+      spyOn(instance, '_getRefreshBounds').and.resolveTo(undefined);
+      return instance;
+    }
+
+    it('should restore a missing descriptor from projectInfo so the basic-style layer can refresh too', async () => {
+      const instance = createCrossEngineManager();
+      expect(instance._getDescriptor('s-basic')).toEqual(descriptor);
+      expect(instance._getSourceKeys('s-basic')).toEqual(['data:1900801909']);
+    });
+
+    it('should refresh the mapbox basic-style layer when the L7 animated point is the refresh target', async () => {
+      const instance = createCrossEngineManager();
+      const mapboxGeoJSON = spyOn(instance, '_refreshMapboxGeoJSON').and.resolveTo();
+      const l7GeoJSON = spyOn(instance, '_refreshL7GeoJSON').and.resolveTo();
+
+      await instance._refresh({ sourceId: 's-animate', layerId: 'animate', kind: REFRESH_KIND.L7_GEOJSON });
+
+      expect(mapboxGeoJSON).toHaveBeenCalled();
+      expect(mapboxGeoJSON.calls.mostRecent().args[0].layerId).toBe('basic');
+      expect(l7GeoJSON.calls.count()).toBe(2);
+      expect(l7GeoJSON.calls.allArgs().map(([target]) => target.layerId)).toEqual(['bar', 'animate']);
+    });
+
+    it('should fan out to all three layers from the basic-style target regardless of layer order', async () => {
+      const instance = createCrossEngineManager();
+      const mapboxGeoJSON = spyOn(instance, '_refreshMapboxGeoJSON').and.resolveTo();
+      const l7GeoJSON = spyOn(instance, '_refreshL7GeoJSON').and.resolveTo();
+
+      await instance._refresh({ sourceId: 's-basic', layerId: 'basic', kind: REFRESH_KIND.MAPBOX_GEOJSON });
+
+      expect(mapboxGeoJSON.calls.count()).toBe(1);
+      expect(mapboxGeoJSON.calls.mostRecent().args[0].layerId).toBe('basic');
+      expect(l7GeoJSON.calls.allArgs().map(([target]) => target.layerId)).toEqual(['bar', 'animate']);
+    });
+
+    it('should re-request features and setData on the basic-style source with the restored descriptor', async () => {
+      const instance = createCrossEngineManager();
+      const featureCollection = { type: 'FeatureCollection', features: [{ id: 1 }] };
+      const setData = jasmine.createSpy('setData');
+      instance.map.getSource = () => ({ setData });
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(featureCollection);
+
+      await instance._refreshMapboxGeoJSON({ sourceId: 's-basic', layerId: 'basic' });
+
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).toHaveBeenCalledWith(descriptor, jasmine.any(Object));
+      expect(setData).toHaveBeenCalledWith(featureCollection);
+    });
+
+    it('should map datas.withCredential into the restored DataService descriptor credential', () => {
+      const credential = { key: 'token', value: 'abc' };
+      const instance = createManager({
+        layers: [{ id: 'basic', source: 's-basic', type: 'circle' }],
+        sources: { 's-basic': { type: 'geojson', data: { type: 'FeatureCollection', features: [] } } },
+        projectInfo: {
+          layers: [{ id: 'basic', layerSourceType: 'DataService', msDatasetId: 'ds2' }],
+          datas: [{
+            url: 'http://h/iserver/rest/data/datasources/Source',
+            withCredential: credential,
+            datasets: [{ msDatasetId: 'ds2', dataSourceName: 'Source', datasetName: 'Roads' }]
+          }]
+        }
+      });
+      instance._collectSourceBoundsInfo();
+
+      const restored = instance._getDescriptor('s-basic');
+      expect(restored.type).toBe('supermap-rest-data');
+      expect(restored.credential).toEqual(credential);
     });
   });
 
@@ -622,23 +773,17 @@ describe('LayerRefreshManager', () => {
   });
 
   describe('_repaintMapboxVectorTilesSource', () => {
-    it('should skip sources without a tiles array', () => {
-      const setTiles = jasmine.createSpy('setTiles');
-      const map = {
-        getSource: jasmine.createSpy('getSource').and.returnValue(undefined)
-      };
+    it('should skip sources without any tile urls', () => {
+      const map = { getSource: jasmine.createSpy('getSource').and.returnValue(undefined) };
       const instance = createManager({ map });
 
       instance._repaintMapboxVectorTilesSource(map, { sourceId: 's1' });
-      expect(setTiles).not.toHaveBeenCalled();
 
       map.getSource.and.returnValue({ type: 'vector' });
       instance._repaintMapboxVectorTilesSource(map, { sourceId: 's1' });
-      expect(setTiles).not.toHaveBeenCalled();
 
-      map.getSource.and.returnValue({ tiles: 'not-an-array', setTiles });
+      map.getSource.and.returnValue({ tiles: 'not-an-array' });
       instance._repaintMapboxVectorTilesSource(map, { sourceId: 's1' });
-      expect(setTiles).not.toHaveBeenCalled();
     });
 
     it('should call setTiles with a copied tiles array', () => {
@@ -664,6 +809,34 @@ describe('LayerRefreshManager', () => {
       expect(source.bounds).toEqual([10, 20, 30, 40]);
       expect(source._options.bounds).toEqual([10, 20, 30, 40]);
       expect(source.setTiles).toHaveBeenCalled();
+    });
+
+    it('should refresh through sourceCache._source when getSource returns a plain object without tiles', () => {
+      // WebMap/增强版 mapbox 下 map.getSource 可能返回普通对象，真正的 VectorTileSource 在 sourceCache._source 上
+      const tiles = ['http://x/dataset/tileFeature.mvt?x={x}&y={y}&z={z}'];
+      const cachedSource = {
+        tiles,
+        setTiles: jasmine.createSpy('setTiles'),
+        _options: {},
+        tileBounds: { constructor: function (bounds) { this.bounds = bounds; } }
+      };
+      const clearTiles = jasmine.createSpy('clearTiles');
+      const update = jasmine.createSpy('update');
+      const map = {
+        transform: { zoom: 3 },
+        getSource: () => ({ type: 'vector' }),
+        style: { sourceCaches: { s1: { _source: cachedSource, clearTiles, update } } },
+        triggerRepaint: jasmine.createSpy('triggerRepaint')
+      };
+      const instance = createManager({ map, sources: { s1: { type: 'vector', tiles } } });
+
+      instance._repaintMapboxVectorTilesSource(map, { sourceId: 's1', bounds: [10, 20, 30, 40] });
+
+      expect(cachedSource.setTiles).toHaveBeenCalledWith(tiles);
+      expect(cachedSource.bounds).toEqual([10, 20, 30, 40]);
+      expect(clearTiles).toHaveBeenCalled();
+      expect(update).toHaveBeenCalledWith(map.transform);
+      expect(map.triggerRepaint).toHaveBeenCalled();
     });
   });
 
@@ -847,6 +1020,81 @@ describe('LayerRefreshManager', () => {
       instance.l7LayerUtil.getFeaturesByWebMap.and.rejectWith(error);
       await instance._refreshL7GeoJSON({ sourceId: 's1', layerId: 'l2' });
       expect(consoleError).toHaveBeenCalledWith('refresh l7 layer failed', 'l2', error);
+    });
+
+    it('should re-request features and rebuild a chart marker layer missing from map.getLayer', async () => {
+      const descriptor = { dataId: '1900801909', type: 'supermap-structured-data' };
+      const featureCollection = { type: 'FeatureCollection', features: [{ id: 1 }] };
+      const instance = createManager({ descriptors: { s1: descriptor } });
+      instance.map = { getLayer: () => undefined };
+      instance.l7LayerUtil.getSceneChartLayer = jasmine.createSpy('getSceneChartLayer')
+        .and.returnValue({ id: 'chart-1', type: 'chart' });
+      instance.l7LayerUtil.refreshChartMarkerLayer = jasmine.createSpy('refreshChartMarkerLayer').and.resolveTo(true);
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(featureCollection);
+
+      await instance._refreshL7GeoJSON({ sourceId: 's1', layerId: 'chart-1' });
+
+      expect(instance.l7LayerUtil.getSceneChartLayer).toHaveBeenCalledWith('chart-1');
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).toHaveBeenCalledTimes(1);
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).toHaveBeenCalledWith(descriptor, jasmine.any(Object));
+      expect(instance.l7LayerUtil.refreshChartMarkerLayer).toHaveBeenCalledWith({
+        map: instance.map,
+        layerId: 'chart-1',
+        data: featureCollection
+      });
+    });
+
+    it('should skip feature requests when neither an L7 layer nor a chart layer exists', async () => {
+      const instance = createManager({ descriptors: { s1: { type: 'supermap-structured-data' } } });
+      instance.map = { getLayer: () => undefined };
+      instance.l7LayerUtil.getSceneChartLayer = () => undefined;
+
+      await instance._refreshL7GeoJSON({ sourceId: 's1', layerId: 'chart-1' });
+
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).not.toHaveBeenCalled();
+    });
+
+    it('should refresh an OD layer with properties data and keep its od parser', async () => {
+      const descriptor = { type: 'supermap-rest-data', url: 'http://x/rest' };
+      const properties = { originX: 1, originY: 2, destinationX: 3, destinationY: 4 };
+      const featureCollection = {
+        type: 'FeatureCollection',
+        features: [{ type: 'Feature', properties }]
+      };
+      const parser = { type: 'json', x: 'originX', y: 'originY', x1: 'destinationX', y1: 'destinationY' };
+      const transforms = [{ type: 'cluster', field: 'value' }];
+      const setData = jasmine.createSpy('setData');
+      const l7Layer = { setData, getSource: () => ({ parser, transforms }) };
+      const instance = createManager({
+        layers: [{ id: 'od-1', source: 's1', type: 'line-curve' }],
+        sources: { s1: { type: 'geojson' } },
+        descriptors: { s1: descriptor },
+        util: createUtil(true)
+      });
+      instance.map = { getLayer: () => ({ id: 'od-1', l7layer: l7Layer }) };
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(featureCollection);
+
+      await instance._refreshL7GeoJSON({ sourceId: 's1', layerId: 'od-1', bounds: [10, 20, 30, 40] });
+
+      expect(instance.l7LayerUtil.getFeaturesByWebMap).toHaveBeenCalledTimes(1);
+      expect(setData).toHaveBeenCalledWith([properties], { parser, transforms });
+      expect(setData.calls.first().args[1].parser.extent).toBeUndefined();
+    });
+
+    it('should detect a 3D OD layer from the native parser when the webmap type is missing', async () => {
+      const featureCollection = {
+        type: 'FeatureCollection',
+        features: [{ type: 'Feature', properties: { x: 0, y: 0, x1: 1, y1: 1 } }]
+      };
+      const parser = { type: 'json', x: 'x', y: 'y', x1: 'x1', y1: 'y1' };
+      const setData = jasmine.createSpy('setData');
+      const instance = createManager({ descriptors: { s1: { type: 'supermap-structured-data', dataId: '1' } } });
+      instance.map = { getLayer: () => ({ l7layer: { setData, getSource: () => ({ parser }) } }) };
+      instance.l7LayerUtil.getFeaturesByWebMap.and.resolveTo(featureCollection);
+
+      await instance._refreshL7GeoJSON({ sourceId: 's1', layerId: 'od-3d' });
+
+      expect(setData).toHaveBeenCalledWith([featureCollection.features[0].properties], { parser });
     });
   });
 

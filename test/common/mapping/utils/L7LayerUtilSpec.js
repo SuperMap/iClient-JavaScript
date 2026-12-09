@@ -880,3 +880,74 @@ describe('L7LayerUtil - getFeaturesByWebMap', () => {
     expect(result).toEqual({ type: 'FeatureCollection', features });
   });
 });
+
+describe('L7LayerUtil - refreshChartMarkerLayer', () => {
+  const L7 = {
+    Marker: class {
+      setLnglat() {}
+    },
+    MarkerLayer: class {
+      addMarker() {}
+    }
+  };
+  const util = L7LayerUtil({
+    featureFilter,
+    expression,
+    spec,
+    L7,
+    webMapService: { handleUrlWithCredentials: () => true }
+  });
+  const chartLayer = {
+    id: 'chart-bar',
+    type: 'chart',
+    source: 'chart-source',
+    layout: {
+      visibility: 'visible',
+      'chart-type': 'bar',
+      'chart-attribute-color': [['value', '#d53e4f']]
+    },
+    paint: {
+      'chart-background-color': '',
+      'chart-width': 100,
+      'chart-height': 50,
+      'chart-xAxis-grid': false,
+      'chart-xAxis-label': true,
+      'chart-xAxis-line': true,
+      'chart-yAxis-grid': false,
+      'chart-yAxis-label': true,
+      'chart-yAxis-line': true
+    }
+  };
+  const sourceData = { type: 'FeatureCollection', features: [] };
+  const scene = new mockL7.Scene();
+  const map = { getL7Scene: () => Promise.resolve(scene) };
+
+  it('should rebuild the marker layer with fresh features and update the cached chart layer', async () => {
+    const removeSpy = spyOn(scene, 'removeMarkerLayer').and.callThrough();
+    const addSpy = spyOn(scene, 'addMarkerLayer').and.callThrough();
+    await util.addL7Layers({
+      map,
+      webMapInfo: {
+        layers: [chartLayer],
+        sources: { 'chart-source': { type: 'geojson', data: sourceData } }
+      },
+      l7Layers: [chartLayer],
+      spriteDatas: {},
+      options: { emitterEvent: () => {} }
+    });
+    expect(util.getSceneChartLayer('chart-bar')).toBeTruthy();
+    expect(util.getL7MarkerLayers()['chart-bar']).toBeTruthy();
+
+    const freshData = { type: 'FeatureCollection', features: [] };
+    await expectAsync(util.refreshChartMarkerLayer({ map, layerId: 'chart-bar', data: freshData })).toBeResolvedTo(true);
+
+    expect(removeSpy).toHaveBeenCalled();
+    expect(addSpy.calls.count()).toBe(2);
+    expect(util.getSceneChartLayer('chart-bar').source.data).toBe(freshData);
+  });
+
+  it('should resolve false for unknown layers and missing data', async () => {
+    await expectAsync(util.refreshChartMarkerLayer({ map, layerId: 'unknown', data: sourceData })).toBeResolvedTo(false);
+    await expectAsync(util.refreshChartMarkerLayer({ map, layerId: 'chart-bar' })).toBeResolvedTo(false);
+  });
+});
