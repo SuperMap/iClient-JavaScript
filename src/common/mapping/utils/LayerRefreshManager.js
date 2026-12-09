@@ -449,8 +449,7 @@ export class LayerRefreshManager {
     if (active) {
       return active;
     }
-    let promise;
-    promise = Promise.resolve(this._refresh(target))
+    const promise = Promise.resolve(this._refresh(target))
       .catch((error) => console.error('refresh layer failed', target.layerId, error))
       .then(() => {
         if (this.activeRefreshes.get(groupKey) === promise) {
