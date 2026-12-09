@@ -1982,6 +1982,33 @@ export function L7LayerUtil(config) {
     return layer;
   }
 
+  /**
+   * 刷新统计专题图（chart）图层。chart 是 L7 MarkerLayer，不通过 map.addLayer 上图，
+   * map.getLayer 取不到原生实例；上图时缓存的 actionLayer 中保存着 source.data，
+   * 这里用最新要素替换后重建 marker，并同步更新缓存供下一次刷新/复用。
+   */
+  async function refreshChartMarkerLayer({ map, layerId, data }) {
+    const actionLayer = ChartController.getSceneChartLayer(layerId);
+    if (!actionLayer || !data) {
+      return false;
+    }
+    const scene = await getScene(map);
+    if (!scene) {
+      return false;
+    }
+    const nextLayer = {
+      ...actionLayer,
+      source: { ...(actionLayer.source || {}), data }
+    };
+    if (nextLayer.options && nextLayer.options.visible === false) {
+      removeL7MarkerLayer(layerId, scene);
+    } else {
+      addL7MarkerLayer(nextLayer, scene);
+    }
+    ChartController.setSceneChartLayer(layerId, nextLayer);
+    return true;
+  }
+
   function getL7Layer(l, sourceInfo) {
     const typeRule = {
       [MSLayerType.line]: 'LineLayer',
@@ -2095,6 +2122,10 @@ export function L7LayerUtil(config) {
     getL7MarkerLayers() {
       return ChartController.markerLayers;
     },
+    getSceneChartLayer(layerId) {
+      return ChartController.getSceneChartLayer(layerId);
+    },
+    refreshChartMarkerLayer,
     removeL7MarkerLayer,
     getRestDataGeojsonByWebMap,
     // 统一的要素请求出口：按 webmap source 的 data 类型复用上图时的方法，供图层自动刷新使用
