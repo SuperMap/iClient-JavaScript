@@ -77,6 +77,16 @@ describe('WebMapBase - MapBase Methods', () => {
       instance._sourceListModel.getLayers.and.returnValue(layers);
       
       expect(instance.getLayers()).toEqual(layers);
+      expect(instance._sourceListModel.getLayers).toHaveBeenCalledWith(true);
+    });
+
+    it('should pass removeExtral to the source list model', () => {
+      instance._sourceListModel = jasmine.createSpyObj('sourceListModel', ['getLayers']);
+      instance._sourceListModel.getLayers.and.returnValue([]);
+
+      instance.getLayers(false);
+
+      expect(instance._sourceListModel.getLayers).toHaveBeenCalledWith(false);
     });
     
     it('should return empty array when _sourceListModel is null', () => {
@@ -84,6 +94,20 @@ describe('WebMapBase - MapBase Methods', () => {
 
       expect(instance.getLayers()).toEqual([]);
     });
+  });
+});
+
+describe('WebMapBase getLayers', () => {
+  const WebMapBase = createWebMapBaseExtending(class {}, { mapRepo: {} });
+
+  it('should pass removeExtral to the handler', () => {
+    const instance = Object.create(WebMapBase.prototype);
+    const layers = [{ id: 'layer1', metadata: { businessId: '123' } }];
+    instance._handler = jasmine.createSpyObj('handler', ['getLayers']);
+    instance._handler.getLayers.and.returnValue(layers);
+
+    expect(instance.getLayers(false)).toBe(layers);
+    expect(instance._handler.getLayers).toHaveBeenCalledWith(false);
   });
 });
 

@@ -15,6 +15,22 @@ export class SourceListModelV2 extends AppreciableLayerBase {
     return this.layers.reduce((ids, item) => ids.concat(item.renderLayers), []);
   }
 
+  _getLayerMetadata(layer) {
+    const layerInfo = layer.layerInfo || {};
+    const metadata = layerInfo.metadata || layer.metadata || {};
+    const autoUpdateTime =
+      layer.autoUpdateTime !== undefined && layer.autoUpdateTime !== null
+        ? layer.autoUpdateTime
+        : layerInfo.autoUpdateTime;
+    if (autoUpdateTime === undefined || autoUpdateTime === null) {
+      return metadata;
+    }
+    return {
+      ...metadata,
+      refreshInterval: autoUpdateTime / 60000
+    };
+  }
+
   initLayers() {
     const layersOnMap = this._getAllLayersOnMap();
     let nextLayers = layersOnMap;

@@ -450,6 +450,16 @@ describe('SourceListV3', () => {
     done();
   });
 
+  it('_getLayerMetadata preserves metadata from the V3 layer', () => {
+    const sourceListModel = Object.create(SourceListModelV3.prototype);
+    const metadata = {
+      businessId: '123',
+      refreshInterval: 5
+    };
+
+    expect(sourceListModel._getLayerMetadata({ metadata })).toEqual(metadata);
+  });
+
   it('getLayers - wfs', (done) => {
     const mapInfo = {
       "metadata": {
