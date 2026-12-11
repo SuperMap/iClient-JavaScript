@@ -22,6 +22,35 @@ export class SourceListModelV3 extends AppreciableLayerBase {
     this._layerCatalog = catalogs;
   }
 
+  /**
+   * 统计图表（chart）是 L7 MarkerLayer，不通过 map.addLayer 上图：
+   * - 已上图的图表在图层信息上带 CLASS_INSTANCE（MarkerLayer 实例），基类 setLayersVisible
+   *   会直接调实例的 show/hide；
+   * - 上图时即为隐藏的图表从未创建 MarkerLayer，CLASS_INSTANCE 为空，基类的 map.setLayoutProperty
+   *   分支因 map.getLayer 取不到而被跳过，这里用缓存的 actionLayer 补建。
+   * 其余图层沿用基类的 mapbox 显隐逻辑。
+   */
+  setLayersVisible(layers, visibility, isSetVisible = true) {
+    const commonLayers = [];
+    layers.forEach((layer) => {
+      const chartLayerId = (layer.renderLayers || []).find((layerId) =>
+        this._l7LayerUtil &&
+        this._l7LayerUtil.getSceneChartLayer &&
+        this._l7LayerUtil.getSceneChartLayer(layerId)
+      );
+      if (chartLayerId && !layer.CLASS_INSTANCE && visibility === 'visible') {
+        if (isSetVisible) {
+          this.layersVisibleMap.set(this._getLayerVisibleId(layer), true);
+        }
+        this._l7LayerUtil.showChartMarkerLayer(chartLayerId, this.map);
+        this.map.style.fire('data', { dataType: 'style' });
+      } else {
+        commonLayers.push(layer);
+      }
+    });
+    commonLayers.length && super.setLayersVisible(commonLayers, visibility, isSetVisible);
+  }
+
   createLayerCatalogs() {
     const appreciableLayers = this.getLayers(false);
     const sourceList = this._createSourceCatalogs(this._layerCatalog, appreciableLayers);

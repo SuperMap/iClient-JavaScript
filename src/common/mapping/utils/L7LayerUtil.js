@@ -1719,6 +1719,9 @@ export function L7LayerUtil(config) {
     sceneChartLayers: {},
     // 用于隐藏后删除统计专题图
     markerLayers: {},
+    // layerId -> marker 图层当前可见性。外部按钮直接调用 MarkerLayer.show/hide 切换显隐，
+    // 自动刷新重建 marker 时按这里的实时状态恢复，不能只看上图时的 options.visible
+    markerVisibleMap: {},
     setSceneChartLayer(id, layer) {
       this.sceneChartLayers[id] = layer;
     },
@@ -1733,6 +1736,12 @@ export function L7LayerUtil(config) {
     },
     removeMarkerLayer(id) {
       delete this.markerLayers[id];
+    },
+    setMarkerVisible(id, visible) {
+      this.markerVisibleMap[id] = visible;
+    },
+    getMarkerVisible(id) {
+      return this.markerVisibleMap[id];
     }
   };
 
@@ -1929,6 +1938,33 @@ export function L7LayerUtil(config) {
     return markerLayer;
   }
 
+  /**
+   * 包装 MarkerLayer 的 show/hide。
+   * 外部按钮通过图层管理拿到的是 MarkerLayer 实例，直接调用实例方法切换显隐，
+   * L7 的 MarkerLayer 又没有 isVisible()，这里同步把实时可见状态记入 ChartController，
+   * 供自动刷新重建 marker 时恢复，避免隐藏的图表刷新后重新出现。
+   */
+  function bindMarkerLayerVisible(markerLayer, layerId) {
+    if (!markerLayer || markerLayer.__visibleBound) {
+      return;
+    }
+    markerLayer.__visibleBound = true;
+    const originShow = typeof markerLayer.show === 'function' ? markerLayer.show.bind(markerLayer) : null;
+    const originHide = typeof markerLayer.hide === 'function' ? markerLayer.hide.bind(markerLayer) : null;
+    if (originShow) {
+      markerLayer.show = () => {
+        ChartController.setMarkerVisible(layerId, true);
+        originShow();
+      };
+    }
+    if (originHide) {
+      markerLayer.hide = () => {
+        ChartController.setMarkerVisible(layerId, false);
+        originHide();
+      };
+    }
+  }
+
   function removeL7MarkerLayer(markerLayerId, scene) {
     const originalLayer = ChartController.getMarkerLayer(markerLayerId);
     if (originalLayer) {
@@ -1977,8 +2013,11 @@ export function L7LayerUtil(config) {
       markers = getL7ChartPieMarkerLayer(fields.values, chartSettings, data);
     }
     const layer = createL7MarkerLayerByMarkers(markers);
+    bindMarkerLayerVisible(layer, markerLayerId);
     scene.addMarkerLayer(layer);
     ChartController.setMarkerLayer(markerLayerId, layer);
+    // 重建 / 首次上图都是新实例，默认可见
+    ChartController.setMarkerVisible(markerLayerId, true);
     return layer;
   }
 
@@ -1986,6 +2025,9 @@ export function L7LayerUtil(config) {
    * 刷新统计专题图（chart）图层。chart 是 L7 MarkerLayer，不通过 map.addLayer 上图，
    * map.getLayer 取不到原生实例；上图时缓存的 actionLayer 中保存着 source.data，
    * 这里用最新要素替换后重建 marker，并同步更新缓存供下一次刷新/复用。
+   * 可见性必须取刷新前的实时状态：外部按钮随时可能通过 MarkerLayer.show/hide 切换，
+   * actionLayer.options.visible 只记录上图时的初始可见性；重建出的新实例默认可见，
+   * 处于隐藏状态的图层要在重建后立刻 hide，避免图表刷新后闪显。
    */
   async function refreshChartMarkerLayer({ map, layerId, data }) {
     const actionLayer = ChartController.getSceneChartLayer(layerId);
@@ -2000,10 +2042,24 @@ export function L7LayerUtil(config) {
       ...actionLayer,
       source: { ...(actionLayer.source || {}), data }
     };
-    if (nextLayer.options && nextLayer.options.visible === false) {
-      removeL7MarkerLayer(layerId, scene);
-    } else {
+    const runtimeVisible = ChartController.getMarkerVisible(layerId);
+    // 上图后从未通过按钮切换过时没有实时状态，回退到上图时的 options.visible
+    const visible =
+      runtimeVisible === undefined
+        ? !(nextLayer.options && nextLayer.options.visible === false)
+        : runtimeVisible;
+    if (nextLayer.options) {
+      nextLayer.options.visible = visible;
+    }
+    if (visible) {
       addL7MarkerLayer(nextLayer, scene);
+    } else if (ChartController.getMarkerLayer(layerId)) {
+      // 图层当前仍在场景上（按钮 hide 只是把 marker 置透明）：用最新数据重建后立刻恢复隐藏
+      const markerLayer = addL7MarkerLayer(nextLayer, scene);
+      markerLayer.hide();
+    } else {
+      // 上图时即为隐藏、从未显示过：保持不创建 marker
+      removeL7MarkerLayer(layerId, scene);
     }
     ChartController.setSceneChartLayer(layerId, nextLayer);
     return true;
@@ -2124,6 +2180,23 @@ export function L7LayerUtil(config) {
     },
     getSceneChartLayer(layerId) {
       return ChartController.getSceneChartLayer(layerId);
+    },
+    /**
+     * 显示初始隐藏（上图时 layout.visibility=none）的统计图表。
+     * 这类图层上图时没有创建 MarkerLayer，map.getLayer 也取不到，普通显隐链路会跳过它；
+     * 用缓存的 actionLayer 补建 marker（addL7MarkerLayer 内部会登记实例并标记为可见）。
+     * @param {string} layerId 渲染图层 id
+     * @param {Object} map mapboxgl 地图实例
+     */
+    async showChartMarkerLayer(layerId, map) {
+      const actionLayer = ChartController.getSceneChartLayer(layerId);
+      if (!actionLayer || !map) {
+        return;
+      }
+      const scene = await getScene(map);
+      if (scene) {
+        addL7MarkerLayer(actionLayer, scene);
+      }
     },
     refreshChartMarkerLayer,
     removeL7MarkerLayer,
