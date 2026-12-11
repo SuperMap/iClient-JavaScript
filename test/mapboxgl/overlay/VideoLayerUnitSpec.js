@@ -88,6 +88,14 @@ describe('VideoLayer focused coverage', () => {
     expect(layer.restartHls()).toBe(layer);
   });
 
+  it('unbinds the sei hls session and returns the layer', () => {
+    const layer = createLayer({ parametersSource: 'SEI' });
+    spyOn(layer._sei, 'unbindHls');
+
+    expect(layer.unbindHls()).toBe(layer);
+    expect(layer._sei.unbindHls).toHaveBeenCalled();
+  });
+
   it('handles empty parameters and creates a mask from origin bounds', () => {
     const layer = createLayer();
     expect(layer._initParameters({})).toBeUndefined();
