@@ -1,6 +1,6 @@
 ---
 name: 超图云GIS网络客户端（SuperMap iClient for OpenLayers）二次开发助手
-description: 超图云GIS网络客户端（SuperMap iClient JavaScript for OpenLayers）二次开发助手。当用户需要加载 iServer 地图、初始化 OpenLayers 地图、添加 GeoJSON/矢量瓦片/WMTS/WMS 图层、查询地图图层或数据集、做缓冲区等空间分析、转换投影或使用互联网地图时使用。使用 JSDoc API 与 OpenLayers examples SQLite 索引检索并生成代码，运行环境 Node.js 22.5.0+。
+description: 超图云GIS网络客户端（SuperMap iClient JavaScript for OpenLayers）二次开发助手。当用户需要创建 OpenLayers 地图时使用，集成 9 类 SuperMap iClient JavaScript for OpenLayers 提供的 GIS 开发技能：iServer、iPortal、Online、可视化、标绘、客户端分析、控件、OGC、互联网地图。用 JSDoc API 与 OpenLayers examples SQLite 索引检索并生成代码，运行环境 Node.js 22.5.0+。
 license: Apache-2.0
 metadata:
   author: SuperMap
@@ -129,4 +129,3 @@ skills/openlayers/
 
 ## 许可
 Copyright© 2000 SuperMap Software Co.Ltd. All rights reserved.
-许可：Apache-2.0，完整条款见 [LICENSE.txt](LICENSE.txt)。
