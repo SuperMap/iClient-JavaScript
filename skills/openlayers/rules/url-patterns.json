@@ -36,6 +36,7 @@
     "wms": {
       "pattern": "https?://{host}:{port}/iserver/services/{serviceName}/wms{version}/{mapName}",
       "example": "https://iserver.supermap.io/iserver/services/map-china/wms111/China",
+      "note": "iServer 同时支持旧式 /wms111/{mapName} 与新式 /ogc/wms/{mapName}，本包示例统一使用 wms111；以实际 GetCapabilities 可访问的地址为准。",
       "services": ["ol.source.TileWMS", "ol.format.WMSCapabilities"]
     },
     "vectorTile": {

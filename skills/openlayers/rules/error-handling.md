@@ -196,15 +196,8 @@ WMS:  https://iserver.supermap.io/iserver/services/map-china/wms111/China
 ### CDN 约束
 
 - OpenLayers 核心固定为 **10.5.0**。
-- 使用当前 skill 的 OpenLayers CDN 地址；不要使用 `include-ol.js` 或 Leaflet CDN。
+- CDN 地址以 `rules/param-defaults.json` 的 `cdns` 为唯一来源；不要手写 URL、不要使用 `include-ol.js` 或 Leaflet CDN。
 - 样式放在 `<head>`；脚本顺序为 OpenLayers 核心先于 iClient。
-
-```html
-<link rel="stylesheet" href="https://iclient.supermap.io/web/libs/openlayers/10.5.0/ol.min.css">
-<link rel="stylesheet" href="https://iclient.supermap.io/dist/ol/iclient-ol.min.css">
-<script src="https://iclient.supermap.io/web/libs/openlayers/10.5.0/ol.min.js"></script>
-<script src="https://iclient.supermap.io/dist/ol/iclient-ol-es6.min.js"></script>
-```
 
 ### 命名空间约束
 

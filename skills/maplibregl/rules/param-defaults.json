@@ -62,7 +62,7 @@
   },
   "cdns": {
     "enhanceVersion": "5.9.0-2",
-    "maplibreGlVersion": "5.6.0",
+    "maplibreGlVersion": "5.24.1",
     "enhance": {
       "js": "https://iclient.supermap.io/web/libs/maplibre-gl-js-enhance/5.9.0-2/maplibre-gl-enhance.js",
       "css": "https://iclient.supermap.io/web/libs/maplibre-gl-js-enhance/5.9.0-2/maplibre-gl-enhance.css"

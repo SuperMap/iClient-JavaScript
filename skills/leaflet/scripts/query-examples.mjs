@@ -18,7 +18,9 @@ function usage() {
     '',
     'Examples:',
     '  node scripts/query-examples.mjs search "mapv DataSet"',
-    '  node scripts/query-examples.mjs get examples/leaflet/mapVLayerQianxi.html'
+    '  node scripts/query-examples.mjs get examples/leaflet/mapVLayerQianxi.html',
+    '',
+    'Note: get 返回文件开头 max-chars 个字符；示例的脚本通常在文件尾部，需要时调大 --max-chars（上限 200000）。'
   ].join('\n');
 }
 
@@ -189,7 +191,7 @@ async function main() {
 
   const databasePath = getDatabasePath();
   if (!existsSync(databasePath)) {
-    throw new Error(`Examples index not found at ${databasePath}. Build it with npm run build-skills -- ${platform}.`);
+    throw new Error(`Examples index not found at ${databasePath}. Build it with \`node build/build-skills-sqlite.mjs leaflet\`.`);
   }
   const database = await openApiDatabase(databasePath);
   try {
