@@ -308,13 +308,7 @@ WMTS 与 WMS 的路径段不同，且使用不同的图层类：
 - 禁止根据用户版本要求更改 CDN 链接
 - 普通 Leaflet 场景**不要**引入 `mapbox-gl-js-enhance`（仅在 `leaflet-mapbox-gl` 等插件场景需要）
 
-**必需 CDN（Leaflet JS 必须先于 iClient JS；CSS 放在页面 `<head>`）**：
-```html
-<link rel="stylesheet" href="https://iclient.supermap.io/web/libs/leaflet/1.9.4/leaflet.css">
-<script src="https://iclient.supermap.io/web/libs/leaflet/1.9.4/leaflet.js"></script>
-<script src="https://iclient.supermap.io/dist/leaflet/iclient-leaflet-es6.min.js"></script>
-<link rel="stylesheet" href="https://iclient.supermap.io/dist/leaflet/iclient-leaflet.min.css">
-```
+**必需 CDN**：地址以 `rules/param-defaults.json` 的 `cdns` 为唯一来源；加载顺序固定为 Leaflet CSS → Leaflet JS → iClient JS → iClient CSS（Leaflet JS 必须先于 iClient JS，CSS 放在页面 `<head>`）。
 
 ### 命名空间约束
 - 必须使用 `L.supermap`（而非 `SuperMap`、`mapboxgl.supermap`、`maplibregl.supermap`）

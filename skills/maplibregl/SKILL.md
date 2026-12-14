@@ -1,6 +1,9 @@
 ---
 name: 超图云GIS网络客户端（SuperMap iClient for MapLibreGL）二次开发助手
-description: 超图云GIS网络客户端（SuperMap iClient JavaScript for MapLibreGL）二次开发助手，支持 maplibre-gl v6（默认，ESM + import map）与 v5（普通 script 全局，兼容存量页面）；集成 6 类 SuperMap iClient JavaScript for MapLibreGL 提供的 GIS 开发技能：iServer、iPortal、客户端分析、可视化、控件、多坐标系。支持自然语言转换为 SQLite 检索命令执行。运行环境：Node.js 22.5.0+。
+description: 超图云GIS网络客户端（SuperMap iClient JavaScript for MapLibreGL）二次开发助手。当用户需要创建 MapLibre 地图时使用，集成 6 类 SuperMap iClient JavaScript for MapLibreGL 提供的 GIS 开发技能：iServer、iPortal、客户端分析、可视化、控件、多坐标系。支持自然语言转换为 SQLite 检索命令执行。运行环境：Node.js 22.5.0+。
+license: Apache-2.0
+metadata:
+  author: SuperMap
 ---
 
 # SuperMap iClient for MapLibreGL Skills
@@ -177,3 +180,6 @@ CDN 地址与版本号的唯一数据源是 `rules/param-defaults.json` 的 `cdn
 - **v6 输出前自检**：不出现 `iclient-maplibregl-es6.min.js` / `iclient-maplibregl.js` 普通 script（UMD 桥接除外）；import map 在 module 脚本之前；核心为 `import * as`；业务代码无 `maplibregl.supermap.` 前缀且业务类全部在 mjs 的 `import { ... }` 列表中。
 - **错误显式处理**：异步服务调用应为 Promise 增加 `.catch()` 或使用 `try/catch`，不要吞掉请求错误。
 - **CDN 固定版本**：v5 核心固定 enhance `5.9.0-2` + `iclient-maplibregl-es6.min.js`；v6 核心固定 `6.14.0` mjs + `iclient-maplibregl.mjs` + 配套 CSS；版本号以 `rules/param-defaults.json` 的 `cdns` 段为准。
+
+## 许可
+Copyright© 2000 SuperMap Software Co.Ltd. All rights reserved.

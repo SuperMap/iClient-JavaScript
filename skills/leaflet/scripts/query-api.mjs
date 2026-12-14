@@ -85,6 +85,10 @@ function formatEntry(row, api, fallbackCategory) {
   };
 }
 
+function isUndocumentedEntry(entry) {
+  return Boolean(entry.api && entry.api.undocumented === true);
+}
+
 function rowsFromEntryRows(db, entryRows) {
   const sources = new Map();
   return entryRows.map(row => {
@@ -205,6 +209,7 @@ function getSearchMatches(db, candidateRows, terms, query) {
     for (const row of rows) {
       const api = records[row.record_index];
       if (!api) throw new Error(`API record missing from index: ${rows[0].source_file}#${row.record_index}`);
+      if (api.undocumented === true) continue;
       const rankedRow = {
         ...row,
         category: api.modulecategory?.category || source.category || ''
@@ -228,9 +233,11 @@ function runSearch(db, query, limit) {
     return leftRank - rightRank || left.id - right.id;
   });
   if (exactRows.length > 0) {
+    const rows = exactRows.slice(0, limit);
+    const entries = rowsFromEntryRows(db, rows).filter(entry => !isUndocumentedEntry(entry));
     return {
-      entries: rowsFromEntryRows(db, exactRows.slice(0, limit)),
-      total: exactRows.length,
+      entries,
+      total: exactRows.length - (rows.length - entries.length),
       strategy: 'exact identifier'
     };
   }
@@ -284,9 +291,11 @@ function runGet(db, className, options) {
     ORDER BY CASE api_entries.kind WHEN 'class' THEN 0 ELSE 1 END, api_entries.kind, api_entries.name, api_entries.id
     LIMIT ?
   `).all(...parameters, options.limit);
+  const fetched = rowsFromEntryRows(db, rows);
+  const entries = fetched.filter(entry => !isUndocumentedEntry(entry));
   return {
-    entries: rowsFromEntryRows(db, rows),
-    total: count,
+    entries,
+    total: count - (fetched.length - entries.length),
     strategy: 'class/member lookup'
   };
 }
@@ -315,7 +324,7 @@ async function main() {
   if (!query.trim()) throw new Error('Query cannot be empty.');
   if (query.length > 512) throw new Error('Query must be 512 characters or fewer.');
   if (!existsSync(defaultDatabase)) {
-    throw new Error(`API index not found at ${defaultDatabase}. Rebuild it with npm run build-docs-json.`);
+    throw new Error(`API index not found at ${defaultDatabase}. Rebuild it with \`node build/build-skills-sqlite.mjs leaflet\`.`);
   }
 
   const db = await openApiDatabase(defaultDatabase);

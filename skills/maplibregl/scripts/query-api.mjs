@@ -86,6 +86,10 @@ function formatEntry(row, api, fallbackCategory) {
   };
 }
 
+function isUndocumentedEntry(entry) {
+  return Boolean(entry.api && entry.api.undocumented === true);
+}
+
 function rowsFromEntryRows(db, entryRows) {
   const sources = new Map();
   return entryRows.map(row => {
@@ -198,6 +202,7 @@ function getSearchMatches(db, candidateRows, terms, query) {
     for (const row of rows) {
       const api = records[row.record_index];
       if (!api) throw new Error(`API record missing from index: ${rows[0].source_file}#${row.record_index}`);
+      if (api.undocumented === true) continue;
       const rankedRow = {
         ...row,
         category: api.modulecategory?.category || source.category || ''
@@ -221,9 +226,11 @@ function runSearch(db, query, limit) {
     return leftRank - rightRank || left.id - right.id;
   });
   if (exactRows.length > 0) {
+    const rows = exactRows.slice(0, limit);
+    const entries = rowsFromEntryRows(db, rows).filter(entry => !isUndocumentedEntry(entry));
     return {
-      entries: rowsFromEntryRows(db, exactRows.slice(0, limit)),
-      total: exactRows.length,
+      entries,
+      total: exactRows.length - (rows.length - entries.length),
       strategy: '标识符精确匹配'
     };
   }
@@ -275,9 +282,11 @@ function runGet(db, className, options) {
     ORDER BY CASE api_entries.kind WHEN 'class' THEN 0 ELSE 1 END, api_entries.kind, api_entries.name, api_entries.id
     LIMIT ?
   `).all(...parameters, options.limit);
+  const fetched = rowsFromEntryRows(db, rows);
+  const entries = fetched.filter(entry => !isUndocumentedEntry(entry));
   return {
-    entries: rowsFromEntryRows(db, rows),
-    total: count,
+    entries,
+    total: count - (fetched.length - entries.length),
     strategy: '类/成员查询'
   };
 }
@@ -306,7 +315,7 @@ async function main() {
   if (!query.trim()) throw new Error('查询内容不能为空。');
   if (query.length > 512) throw new Error('查询内容不能超过 512 个字符。');
   if (!existsSync(defaultDatabase)) {
-    throw new Error(`未找到 API 索引：${defaultDatabase}。请先生成 MapLibreGL API 索引。`);
+    throw new Error(`未找到 API 索引：${defaultDatabase}。请先运行 \`node build/build-skills-sqlite.mjs maplibregl\` 生成。`);
   }
 
   const db = await openApiDatabase(defaultDatabase);

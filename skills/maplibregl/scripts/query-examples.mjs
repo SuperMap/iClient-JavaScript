@@ -189,7 +189,7 @@ async function main() {
 
   const databasePath = getDatabasePath();
   if (!existsSync(databasePath)) {
-    throw new Error(`Examples index not found at ${databasePath}. Build it with npm run build-skills -- ${platform}.`);
+    throw new Error(`Examples index not found at ${databasePath}. Build it with \`node build/build-skills-sqlite.mjs maplibregl\`.`);
   }
   const database = await openApiDatabase(databasePath);
   try {

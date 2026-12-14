@@ -202,14 +202,7 @@ new mapboxgl.supermap.FeatureService(dataUrl).getFeaturesBySQL(param)
 - 必须使用增强版以支持 `initMap`
 - 禁止根据用户版本要求更改 CDN 链接
 
-**必需 CDN（严格顺序）**：
-```html
-<script src="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.js"></script>
-<link href="https://iclient.supermap.io/web/libs/mapbox-gl-js-enhance/1.12.1-13/mapbox-gl-enhance.css" rel="stylesheet">
-<script src="https://iclient.supermap.io/dist/mapboxgl/iclient-mapboxgl-es6.min.js"></script>
-<link href="https://iclient.supermap.io/dist/mapboxgl/iclient-mapboxgl.min.css" rel="stylesheet"
-/>
-```
+**必需 CDN**：地址以 `rules/param-defaults.json` 的 `cdns` 为唯一来源；加载顺序固定为 enhance CSS → enhance JS → iClient JS → iClient CSS，不得调换。
 
 ### 命名空间约束
 - 必须使用 `mapboxgl.supermap`（而非 `SuperMap`）

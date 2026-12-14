@@ -1,5 +1,14 @@
 import { gunzipSync } from 'node:zlib';
 
+// node:sqlite 每次加载都会打印 ExperimentalWarning，会污染 CLI 的 stderr，
+// 这里只过滤该条提示，其余 warning 保持原样。
+const originalEmitWarning = process.emitWarning;
+process.emitWarning = function (warning, ...rest) {
+  const message = typeof warning === 'string' ? warning : warning && warning.message;
+  if (message && message.includes('SQLite is an experimental feature')) return;
+  return originalEmitWarning.call(process, warning, ...rest);
+};
+
 const EXCLUDED_SEARCH_KEYS = new Set([
   'examples',
   'example',
