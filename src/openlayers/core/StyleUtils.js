@@ -137,6 +137,9 @@ export class StyleUtils {
       var lineSymbolID = shader["lineSymbolID"] > 5 ? 0 : shader["lineSymbolID"];
       for (var attr in shader) {
         var obj = StyleMap.ServerStyleMap[attr];
+        if (!obj) {
+          continue;
+        }
         var canvasStyle = obj.canvasStyle;
         if (canvasStyle && canvasStyle != "") {
           var value;

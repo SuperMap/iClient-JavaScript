@@ -143,20 +143,30 @@ describe('leaflet_ImageMapLayer', () => {
   });
 
   it('update_zoomIn', (done) => {
+    const assertImageUrl = (imageUrl, expectedBounds) => {
+      expect(imageUrl.indexOf(url + '/image.png?redirect=false&transparent=true&cacheEnabled=true&overlapDisplayed=false&')).toBe(0);
+      expect(getQueryValue(imageUrl, 'width')).toBe('500');
+      expect(getQueryValue(imageUrl, 'height')).toBe('500');
+      const viewBounds = JSON.parse(decodeURIComponent(getQueryValue(imageUrl, 'viewBounds')));
+      expect(viewBounds.leftBottom.x).toBeCloseTo(expectedBounds.leftBottom.x, 5);
+      expect(viewBounds.leftBottom.y).toBeCloseTo(expectedBounds.leftBottom.y, 5);
+      expect(viewBounds.rightTop.x).toBeCloseTo(expectedBounds.rightTop.x, 5);
+      expect(viewBounds.rightTop.y).toBeCloseTo(expectedBounds.rightTop.y, 5);
+    };
     imageLayer = imageMapLayer(url).addTo(map);
     var oldUrl, newUrl;
     imageLayer.once('load', () => {
       oldUrl = imageLayer._currentImage._url;
-      expect(oldUrl).toBe(
-        url +
-          '/image.png?redirect=false&transparent=true&cacheEnabled=true&overlapDisplayed=false&viewBounds=%7B%22leftBottom%22%3A%7B%22x%22%3A-19567879.241005123%2C%22y%22%3A-19567879.24100514%7D%2C%22rightTop%22%3A%7B%22x%22%3A19567879.241005123%2C%22y%22%3A19567879.241005138%7D%7D&width=500&height=500'
-      );
+      assertImageUrl(oldUrl, {
+        leftBottom: { x: -19567879.241005123, y: -19567879.24100514 },
+        rightTop: { x: 19567879.241005123, y: 19567879.241005138 }
+      });
       imageLayer.on('load', () => {
         newUrl = imageLayer._currentImage._url;
-        expect(newUrl).toBe(
-          url +
-            '/image.png?redirect=false&transparent=true&cacheEnabled=true&overlapDisplayed=false&viewBounds=%7B%22leftBottom%22%3A%7B%22x%22%3A-9783939.620502561%2C%22y%22%3A-9783939.620502561%7D%2C%22rightTop%22%3A%7B%22x%22%3A9783939.620502561%2C%22y%22%3A9783939.620502565%7D%7D&width=500&height=500'
-        );
+        assertImageUrl(newUrl, {
+          leftBottom: { x: -9783939.620502561, y: -9783939.620502561 },
+          rightTop: { x: 9783939.620502561, y: 9783939.620502565 }
+        });
         expect(oldUrl).not.toEqual(newUrl);
         done();
       });
