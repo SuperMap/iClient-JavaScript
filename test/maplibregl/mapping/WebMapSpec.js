@@ -52,7 +52,7 @@ describe('maplibregl_WebMap', () => {
       }
       return Promise.resolve();
     });
-    var datavizWebmap = new WebMap(id, {
+    datavizWebmap = new WebMap(id, {
       server: server
     });
     datavizWebmap.on('mapcreatesucceeded', ({ map }) => {
@@ -86,7 +86,7 @@ describe('maplibregl_WebMap', () => {
       }
       return Promise.resolve();
     });
-    var datavizWebmap = new WebMap(id, options);
+    datavizWebmap = new WebMap(id, options);
     datavizWebmap.on('mapcreatesucceeded', ({ map }) => {
       datavizWebmap.resize();
       expect(map.resize).toHaveBeenCalledTimes(1);
@@ -245,7 +245,7 @@ describe('maplibregl_WebMap', () => {
       }
       return Promise.resolve();
     });
-    var datavizWebmap = new WebMap(id, options);
+    datavizWebmap = new WebMap(id, options);
 
     datavizWebmap.on('mapcreatesucceeded', () => {
       expect(datavizWebmap.mapParams.description).toBe('tianditu_ter');
@@ -267,7 +267,7 @@ describe('maplibregl_WebMap', () => {
       }
       return Promise.resolve();
     });
-    var datavizWebmap = new WebMap(id, options);
+    datavizWebmap = new WebMap(id, options);
     datavizWebmap.on('mapcreatesucceeded', () => {
       expect(datavizWebmap.credentialKey).toBeUndefined();
       expect(datavizWebmap.credentialValue).toBeUndefined();
