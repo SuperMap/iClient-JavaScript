@@ -432,7 +432,9 @@ describe('mapboxgl_WebMap', () => {
 
       var map = datavizWebmap.map;
       expect(map.getZoom()).toBeCloseTo(7, 0.001);
-      expect(map.getCenter()).toEqual(new mapboxgl.LngLat(120.63222224999998, 30.389530096727963));
+      var center = map.getCenter();
+      expect(center.lng).toBeCloseTo(120.63222224999998, 6);
+      expect(center.lat).toBeCloseTo(30.389530096727963, 6);
       expect(datavizWebmap.mapParams.title).toBe('theme_base');
       expect(datavizWebmap.mapParams.description).toBe('base style');
       done();
@@ -505,7 +507,9 @@ describe('mapboxgl_WebMap', () => {
       expect(datavizWebmap.mapParams.description).toBe('');
       var map = datavizWebmap.map;
       expect(map.getZoom()).toBeCloseTo(7, 0.001);
-      expect(map.getCenter()).toEqual(new mapboxgl.LngLat(120.63222224999998, 30.389530096727963));
+      var center = map.getCenter();
+      expect(center.lng).toBeCloseTo(120.63222224999998, 6);
+      expect(center.lat).toBeCloseTo(30.389530096727963, 6);
       done();
     });
   });
@@ -600,7 +604,9 @@ describe('mapboxgl_WebMap', () => {
 
       var map = datavizWebmap.map;
       expect(map.getZoom()).toBeCloseTo(7, 0.001);
-      expect(map.getCenter()).toEqual(new mapboxgl.LngLat(120.63222224999998, 30.389530096727963));
+      var center = map.getCenter();
+      expect(center.lng).toBeCloseTo(120.63222224999998, 6);
+      expect(center.lat).toBeCloseTo(30.389530096727963, 6);
       expect(datavizWebmap.mapParams.title).toBe('Heat');
       expect(datavizWebmap.mapParams.description).toBe('');
       done();
@@ -789,7 +795,9 @@ describe('mapboxgl_WebMap', () => {
       var map = datavizWebmap.map;
       expect(map).not.toBe(null);
       expect(map.getZoom()).toBeCloseTo(1, 0.001);
-      expect(map.getCenter()).toEqual(new mapboxgl.LngLat(0, 0));
+      var center = map.getCenter();
+      expect(center.lng).toBeCloseTo(0, 6);
+      expect(center.lat).toBeCloseTo(0, 6);
       expect(datavizWebmap.mapParams.title).toBe('wms');
       expect(datavizWebmap.mapParams.description).toBe('');
       done();

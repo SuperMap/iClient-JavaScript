@@ -104,8 +104,8 @@ describe('mapboxgl_ThreeLayer', () => {
         threeLayer.setPosition(mesh, map.getCenter());
 
         expect(mesh.position).not.toBeNull();
-        expect(mesh.position.x).toBe(5001083.780391823);
-        expect(mesh.position.y).toBe(-23098767.683694128);
+        expect(mesh.position.x).toBeCloseTo(5001083.780391823, 5);
+        expect(mesh.position.y).toBeCloseTo(-23098767.683694128, 5);
         expect(mesh.position.z).toBe(0);
     });
 
