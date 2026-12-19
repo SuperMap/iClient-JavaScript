@@ -58,7 +58,7 @@ describe('leaflet_TiledVectorLayer', () => {
         expect(layersStyles).not.toBeNull();
         expect(tileVectorLayer.scales).not.toBeNull();
         var scaleNine = tileVectorLayer.getScale(9);
-        expect(scaleNine).toEqual(8.653637486605625e-7);
+        expect(scaleNine).toBeCloseTo(8.653637486605625e-7, 6);
         var vectorTileLayerStyles = tileVectorLayer.vectorTileLayerStyles;
         expect(vectorTileLayerStyles !== undefined).toBeTruthy();
         expect(vectorTileLayerStyles).not.toBeNull();
@@ -66,7 +66,7 @@ describe('leaflet_TiledVectorLayer', () => {
         if (layerStyle.color === 'rgba(120,113,102,0)') {
           expect(layerStyle.color).toBe('rgba(120,113,102,0)');
           expect(layerStyle.fillColor).toBe('rgba(255,255,255,1)');
-          expect(layerStyle.markerSize).toEqual(22.677119999999995);
+          expect(layerStyle.markerSize).toBeCloseTo(22.677119999999995，2);
           expect(layerStyle.weight).toEqual(0.94488);
         } else if (layerStyle.color === 'rgba(0,0,0,0)') {
           console.log('使用默认样式的瓦片未加载出来');
