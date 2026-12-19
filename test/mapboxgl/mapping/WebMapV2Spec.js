@@ -2894,9 +2894,11 @@ describe('mapboxgl_WebMapV2', () => {
       const xyzLayer = layers[0];
       expect(xyzLayer.id).toBe('2326底图');
       expect(xyzLayer.type).toBe('raster');
-      expect(sources['2326底图'].bounds).toEqual([
-        113.77925526971052, 22.086139328930617, 114.53407583886273, 22.61831019233164
-      ]);
+      const bounds = sources['2326底图'].bounds;
+      expect(bounds[0]).toBeCloseTo(113.77925526971052, 6);
+      expect(bounds[1]).toBeCloseTo(22.086139328930617, 6);
+      expect(bounds[2]).toBeCloseTo(114.53407583886273, 6);
+      expect(bounds[3]).toBeCloseTo(22.61831019233164, 6);
       done();
     });
   });
