@@ -11,8 +11,8 @@ import {Util} from '../commontypes/Util';
  * @param {Object} options - 参数。
  * @param {string} options.datasourceName - 数据源名称。
  * @param {string} options.description - 数据源描述信息。
- * @param {string} options.coordUnit - 坐标单位。
- * @param {string} options.distanceUnit - 距离单位。
+ * @param {Unit} options.coordUnit - 坐标单位。
+ * @param {Unit} options.distanceUnit - 距离单位。
  * @usage
  */
 export class SetDatasourceParameters {
@@ -36,13 +36,13 @@ export class SetDatasourceParameters {
 
         /**
          * @member {string} SetDatasourceParameters.prototype.coordUnit
-         * @description 坐标单位。
+         * @description 坐标单位。取值如 "METER"（枚举，其他取值包括 KILOMETER、DEGREE 等）。
          */
         this.coordUnit = null;
 
         /**
          * @member {string} SetDatasourceParameters.prototype.distanceUnit
-         * @description 距离单位。
+         * @description 距离单位。取值如 "METER"（枚举，其他取值包括 KILOMETER、DEGREE 等）。
          */
         this.distanceUnit = null;
 

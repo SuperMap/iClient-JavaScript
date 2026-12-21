@@ -12,7 +12,7 @@ import {Util} from '../commontypes/Util';
  * @param {Object} options - 参数。
  * @param {string} options.datasourceName - 数据源名称，此为必设参数。
  * @param {string} options.datasetName - 数据集名称，此为必设参数。
- * @param {string} options.datasetType - 数据集类型。目前支持创建的数据集类型有：点、线、面、文本、复合（CAD）和属性数据集。
+ * @param {string} options.datasetType - 数据集类型。目前支持创建的数据集类型有：点（POINT）、线（LINE）、面（REGION）、文本（TEXT）、复合（CAD）和属性（TABULAR）数据集。
  * @usage
  */
 export class CreateDatasetParameters {
@@ -36,7 +36,7 @@ export class CreateDatasetParameters {
 
         /**
          * @member {string} CreateDatasetParameters.prototype.datasetType
-         * @description 数据集类型。目前支持创建的数据集类型有：点、线、面、文本、复合（CAD）和属性数据集。
+         * @description 数据集类型。目前支持创建的数据集类型有：点、线、面、文本、复合（CAD）和属性数据集。取值如 "POINT"（枚举，其他取值包括 LINE、REGION、TEXT 等）。
          */
         this.datasetType = null;
 

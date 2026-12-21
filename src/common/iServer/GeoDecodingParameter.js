@@ -12,7 +12,7 @@ import {Util} from '../commontypes/Util';
  * @param {Object} options - 参数。
  * @param {number} options.x - 查询位置的横坐标。
  * @param {number} options.y - 查询位置的纵坐标。
- * @param {number} [options.fromIndex] - 设置返回对象的起始索引值。
+ * @param {number} [options.fromIndex=0] - 设置返回对象的起始索引值。
  * @param {number} [options.toIndex] - 设置返回对象的结束索引值。
  * @param {Array.<string>} [options.filters] - 过滤字段，限定查询区域。
  * @param {string} [options.prjCoordSys] - 查询结果的坐标系。
@@ -40,7 +40,7 @@ export class GeoDecodingParameter {
          */
         this.y = null;
         /**
-         * @member {number} [GeoDecodingParameter.prototype.fromIndex]
+         * @member {number} [GeoDecodingParameter.prototype.fromIndex=0]
          * @description  设置返回对象的起始索引值。
          */
         this.fromIndex = null;

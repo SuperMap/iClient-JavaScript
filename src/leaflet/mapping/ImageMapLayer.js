@@ -40,7 +40,7 @@ import { toSuperMapGeometry } from '../core/Util';
  * @param {string} [options.tileProxy] - 服务代理地址。
  * @param {string} [options.format='png'] - 瓦片表述类型，支持 "png" 、"webp"、"bmp" 、"jpg"、"gif" 等图片格式。
  * @param {(NDVIParameter|HillshadeParameter)} [options.rasterfunction] - 栅格分析参数。支持归一化植被指数分析参数、山体阴影分析参数。
- * @param {Object} [options.displayFilters] - 图层的显示过滤条件，利用该参数控制图层中可显示的要素。
+ * @param {Object.<string, string>} [options.displayFilters] - 图层的显示过滤条件，用于限制图层中可显示的要素。
  * 参数结构：
  * {
  * "&lt;layerName1&gt;": "{displayFilter}",
