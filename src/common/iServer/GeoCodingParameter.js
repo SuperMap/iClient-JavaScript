@@ -11,7 +11,7 @@ import {Util} from '../commontypes/Util';
  * 此类用于设置地理正向匹配中的地点关键词、过滤字段等参数，还可以对返回结果进行一系列参数设置。
  * @param {Object} options - 参数。
  * @param {string} options.address - 地点关键词。
- * @param {number} [options.fromIndex] - 设置返回对象的起始索引值。
+ * @param {number} [options.fromIndex=0] - 设置返回对象的起始索引值，结果中包含起始索引值的对象。
  * @param {number} [options.toIndex] - 设置返回对象的结束索引值。
  * @param {Array.<string>} [options.filters] - 过滤字段，限定查询区域。
  * @param {string} [options.prjCoordSys] - 查询结果的坐标系。
@@ -30,8 +30,8 @@ export class GeoCodingParameter {
         this.address = null;
 
         /**
-         * @member {number} [GeoCodingParameter.prototype.fromIndex]
-         * @description 设置返回对象的起始索引值。
+         * @member {number} [GeoCodingParameter.prototype.fromIndex=0]
+         * @description 设置返回对象的起始索引值，结果中包含起始索引值的对象。
          */
         this.fromIndex = null;
 

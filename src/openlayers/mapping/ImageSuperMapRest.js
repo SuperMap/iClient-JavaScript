@@ -39,7 +39,7 @@ import { containsExtent, getCenter, getHeight, getWidth, getForViewAndSize } fro
  * @param {string} [options.tileversion] - 切片版本名称，_cache 为 true 时有效。
  * @param {string} [options.tileProxy] - 代理地址。
  * @param {NDVIParameter|HillshadeParameter} [options.rasterfunction] - 栅格分析参数。
- * @param {Object} [options.displayFilters] - 图层的显示过滤条件，利用该参数控制图层中可显示的要素。
+ * @param {Object.<string, string>} [options.displayFilters] - 图层的显示过滤条件，用于限制图层中可显示的要素。
  * 参数结构：
  * {
  * "&lt;layerName1&gt;": "{displayFilter}",

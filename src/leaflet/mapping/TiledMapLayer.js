@@ -36,7 +36,7 @@ import Attributions from '../core/Attributions';
  * @param {string} [options.format='png'] - 瓦片表述类型，支持 "png"、"webp"、"bmp"、"jpg"、"gif" 等图片格式。
  * @param {(number|L.Point)} [options.tileSize=256] - 瓦片大小。
  * @param {(NDVIParameter|HillshadeParameter)} [options.rasterfunction] - 栅格分析参数。
- * @param {Object} [options.displayFilters] - 图层的显示过滤条件，利用该参数控制图层中可显示的要素。
+ * @param {Object.<string, string>} [options.displayFilters] - 图层的显示过滤条件，用于限制图层中可显示的要素。
  * 参数结构：
  * {
  * "&lt;layerName1&gt;": "{displayFilter}",
