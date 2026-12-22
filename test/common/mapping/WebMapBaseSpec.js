@@ -80,6 +80,38 @@ describe('WebMapBase - MapBase Methods', () => {
   });
 });
 
+describe('WebMapBase getLayers', () => {
+  const WebMapBase = createWebMapBaseExtending(class {}, { mapRepo: {} });
+
+  it('should pass removeExtral to the handler', () => {
+    const instance = Object.create(WebMapBase.prototype);
+    const layers = [{ id: 'layer1', metadata: { businessId: '123' } }];
+    instance._handler = jasmine.createSpyObj('handler', ['getLayers']);
+    instance._handler.getLayers.and.returnValue(layers);
+
+    expect(instance.getLayers(false)).toBe(layers);
+    expect(instance._handler.getLayers).toHaveBeenCalledWith(false);
+  });
+});
+
+describe('WebMapBase - MapStyle metadata defaults', () => {
+  let instance;
+
+  beforeEach(() => {
+    instance = createWebMapBaseInstance();
+    const MapHandler = createMapClassExtending();
+    instance._handler = new MapHandler();
+  });
+
+  it('should return empty popup infos from a generic MapBase handler', () => {
+    expect(instance.getPopupInfos()).toEqual([]);
+  });
+
+  it('should return empty legend infos from a generic MapBase handler', () => {
+    expect(instance.getLegendInfos()).toEqual([]);
+  });
+});
+
 describe('WebMapBase - Handler Methods', () => {
   let instance;
   let mockHandler;
