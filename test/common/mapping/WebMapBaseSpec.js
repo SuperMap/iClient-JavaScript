@@ -105,21 +105,20 @@ describe('WebMapBase getLayers', () => {
   });
 });
 
-describe('WebMapBase - MapStyle metadata defaults', () => {
+describe('MapBase - Metadata defaults', () => {
   let instance;
 
   beforeEach(() => {
-    instance = createWebMapBaseInstance();
-    const MapHandler = createMapClassExtending();
-    instance._handler = new MapHandler();
+    const MapBase = createMapClassExtending();
+    instance = new MapBase();
   });
 
-  it('should return empty popup infos from a generic MapBase handler', () => {
-    expect(instance.getPopupInfos()).toEqual([]);
+  it('should return empty popup infos', () => {
+    expect(instance._getPopupInfos()).toEqual([]);
   });
 
-  it('should return empty legend infos from a generic MapBase handler', () => {
-    expect(instance.getLegendInfos()).toEqual([]);
+  it('should return empty legend infos', () => {
+    expect(instance._getLegendInfos()).toEqual([]);
   });
 });
 
