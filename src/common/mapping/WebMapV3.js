@@ -307,6 +307,10 @@ export function createWebMapV3Extending(SuperClass, { MapManager, mapRepo, crsMa
     }
   }
 
+  updateSource(sourceId, bounds) {
+    return this._layerRefreshManager && this._layerRefreshManager.updateSource(sourceId, bounds);
+  }
+
   /**
    * @private
    * @function WebMapV3.prototype._createMap
@@ -596,7 +600,6 @@ export function createWebMapV3Extending(SuperClass, { MapManager, mapRepo, crsMa
         await l7LayerUtil.addL7Layers(params);
       }
       this._createLegendInfo();
-      this._sendMapToUser();
       // 图层上图完成后，按 metadata.refreshInterval 启动自动刷新
       if (this._layerRefreshManager) {
         this._layerRefreshManager.destroy();
@@ -614,6 +617,7 @@ export function createWebMapV3Extending(SuperClass, { MapManager, mapRepo, crsMa
         webMapService
       });
       this._layerRefreshManager.start();
+      this._sendMapToUser();
     } catch (error) {
       this.fire('mapcreatefailed', { error, map: this.map });
       console.error(error);

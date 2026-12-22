@@ -1312,6 +1312,32 @@ describe('WebMapV3 - _addLayersToMap', () => {
     expect(instance._sendMapToUser).toHaveBeenCalled();
   });
 
+  it('should allow the public API to refresh a source in the map success callback', async () => {
+    const { instance } = setupAddLayers();
+    const bounds = [10, 20, 30, 40];
+    const source = { type: 'vector', tiles: ['http://h/{z}/{x}/{y}.mvt'], setTiles: jasmine.createSpy('setTiles') };
+    // 添加图层前仍需让 getSource 返回 undefined，保证正常上图。
+    const WebMapBase = createWebMapBaseExtending(class {}, {});
+    const webMap = new WebMapBase();
+    webMap._handler = instance;
+    let pending;
+    instance._sendMapToUser.and.callFake(() => {
+      instance.map.getSource = () => source;
+      pending = webMap.updateSource('s2', bounds);
+    });
+
+    await instance._addLayersToMap();
+    await pending;
+
+    try {
+      expect(pending instanceof Promise).toBe(true);
+      expect(source.bounds).toEqual(bounds);
+      expect(source.setTiles).toHaveBeenCalledTimes(1);
+    } finally {
+      instance._layerRefreshManager && instance._layerRefreshManager.destroy();
+    }
+  });
+
   it('should fire mapcreatefailed when an error is thrown', async () => {
     const { instance } = createTestContext();
     instance.map = {};
