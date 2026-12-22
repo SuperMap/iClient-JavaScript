@@ -183,3 +183,4 @@ CDN 地址与版本号的唯一数据源是 `rules/param-defaults.json` 的 `cdn
 
 ## 许可
 Copyright© 2000 SuperMap Software Co.Ltd. All rights reserved.
+许可：Apache-2.0，完整条款见 [LICENSE.txt](LICENSE.txt)。
