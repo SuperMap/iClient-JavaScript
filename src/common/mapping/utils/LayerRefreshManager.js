@@ -547,6 +547,29 @@ export class LayerRefreshManager {
   }
 
   /**
+   * 使用调用方提供的 bounds 更新指定 source，复用自动刷新的分派与重载逻辑。
+   * 只刷新该 sourceId 对应的图层，不扩展到其它同源 source，也不请求服务端范围。
+   */
+  async updateSource(sourceId, bounds) {
+    const source = this.sources[sourceId];
+    if (this.destroyed || !this.map || !source) {
+      return;
+    }
+    const cycle = { bounds: new Map(), features: new Map(), dispatched: new Set() };
+    const layers = this.layers.filter((layer) => layer && layer.source === sourceId);
+    // 没有渲染图层时仍允许刷新地图上的原生 source。
+    if (!layers.length) {
+      layers.push({ source: sourceId });
+    }
+    await Promise.all(layers.map((layer) => this._dispatchRefresh({
+      sourceId,
+      layerId: layer.id,
+      kind: this._getRefreshKind(source, layer),
+      bounds
+    }, cycle)));
+  }
+
+  /**
    * 同源分组键：与 bounds 缓存一致，优先取数据 id / datasetUrl / 服务+子图层键，
    * 让同一来源的多个 sourceId 共用一个定时器；取不到身份时退化为 sourceId。
    * 同一数据的不同 source 若 source 身份解析失败，仍用图层自身的数据集身份合并定时器。
@@ -651,27 +674,27 @@ export class LayerRefreshManager {
       case REFRESH_KIND.L7_RASTER_TILES:
       case REFRESH_KIND.L7_VECTOR_TILES:
         if (markOnce(`l7-tiles:${target.layerId}`)) {
-          this._refreshL7Tiles(target);
+          return this._refreshL7Tiles(target);
         }
         break;
       case REFRESH_KIND.MAPBOX_RASTER_TILES:
         if (markOnce(`${REFRESH_KIND.MAPBOX_RASTER_TILES}:${target.sourceId}`)) {
-          this._repaintMapboxRasterTilesSource(this.map, target);
+          return this._repaintMapboxRasterTilesSource(this.map, target);
         }
         break;
       case REFRESH_KIND.MAPBOX_VECTOR_TILES:
         if (markOnce(`${REFRESH_KIND.MAPBOX_VECTOR_TILES}:${target.sourceId}`)) {
-          this._repaintMapboxVectorTilesSource(this.map, target);
+          return this._repaintMapboxVectorTilesSource(this.map, target);
         }
         break;
       case REFRESH_KIND.L7_GEOJSON:
         if (markOnce(`l7-geojson:${target.layerId}`)) {
-          this._refreshL7GeoJSON(target, cycle);
+          return this._refreshL7GeoJSON(target, cycle);
         }
         break;
       case REFRESH_KIND.MAPBOX_GEOJSON:
         if (markOnce(`${REFRESH_KIND.MAPBOX_GEOJSON}:${target.sourceId}`)) {
-          this._refreshMapboxGeoJSON(target, cycle);
+          return this._refreshMapboxGeoJSON(target, cycle);
         }
         break;
       default:

@@ -460,6 +460,17 @@ export function createWebMapBaseExtending(SuperClass, { mapRepo }) {
     }
 
     /**
+     * @function WebMapBase.prototype.updateSource
+     * @description 更新数据源范围并刷新使用该 sourceId 的图层，仅支持 V3 地图，无需配置自动刷新间隔。
+     * @param {string} sourceId - 地图中实际使用的数据源 id。
+     * @param {Array<number>} bounds - EPSG:4326 范围，格式为 [west, south, east, north]。
+     * @returns {Promise<void>|undefined} 刷新任务；瓦片加载完成需监听地图事件。
+     */
+    updateSource(sourceId, bounds) {
+      return this._handler && this._handler.updateSource && this._handler.updateSource(sourceId, bounds);
+    }
+
+    /**
      * @version 11.2.1
      * @function WebMapBase.prototype.copyLayer
      * @description 复制指定图层。

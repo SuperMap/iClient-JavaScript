@@ -328,6 +328,113 @@ describe('LayerRefreshManager', () => {
     });
   });
 
+  describe('updateSource', () => {
+    ['raster', 'vector'].forEach((type) => {
+      it(`should refresh only the requested ${type} source with supplied bounds and no interval`, async () => {
+        const bounds = [10, 20, 30, 40];
+        const tiles = ['http://h/{z}/{x}/{y}'];
+        const source = {
+          type, tiles, _options: {},
+          setTiles: jasmine.createSpy('setTiles'),
+          tileBounds: { constructor: function (value) { this.bounds = value; } }
+        };
+        const cache = { clearTiles: jasmine.createSpy('clearTiles'), update: jasmine.createSpy('update') };
+        const map = {
+          getSource: jasmine.createSpy('getSource').and.returnValue(source),
+          style: { sourceCaches: { s1: cache } },
+          transform: {},
+          triggerRepaint: jasmine.createSpy('triggerRepaint')
+        };
+        const instance = createManager({
+          map,
+          layers: [{ id: 'a', source: 's1' }, { id: 'b', source: 's1' }, { id: 'other', source: 's2' }],
+          sources: { s1: { type, tiles }, s2: { type, tiles } }
+        });
+        const getBounds = spyOn(instance, '_getRefreshBounds');
+
+        await instance.updateSource('s1', bounds);
+
+        expect(source.bounds).toEqual(bounds);
+        expect(source._options.bounds).toEqual(bounds);
+        expect(source.tileBounds.bounds).toEqual(bounds);
+        expect(cache.clearTiles).toHaveBeenCalledTimes(1);
+        expect(cache.update).toHaveBeenCalledWith(map.transform);
+        expect(map.getSource.calls.allArgs().every(([id]) => id === 's1')).toBe(true);
+        expect(getBounds).not.toHaveBeenCalled();
+        expect(instance.entries).toEqual([]);
+        if (type === 'vector') {
+          expect(source.setTiles).toHaveBeenCalledWith(tiles);
+        }
+      });
+    });
+
+    it('should refresh both native and L7 layers sharing a source', async () => {
+      const bounds = [10, 20, 30, 40];
+      const tiles = ['http://h/{z}/{x}/{y}.mvt'];
+      const nativeSource = { type: 'vector', tiles, setTiles: jasmine.createSpy('setTiles') };
+      const parser = { type: 'mvt' };
+      const l7Source = { parser, tileset: { reloadAll: jasmine.createSpy('reloadAll') } };
+      const l7Layer = { setData: jasmine.createSpy('setData'), getSource: () => l7Source };
+      const util = createUtil();
+      util.isL7Layer.and.callFake((item) => item.id === 'l7');
+      const instance = createManager({
+        map: { getSource: () => nativeSource, getLayer: () => ({ l7layer: l7Layer }) },
+        layers: [{ id: 'native', source: 's1' }, { id: 'l7', source: 's1' }],
+        sources: { s1: { type: 'vector', tiles } },
+        util
+      });
+
+      await instance.updateSource('s1', bounds);
+
+      expect(nativeSource.bounds).toEqual(bounds);
+      expect(nativeSource.setTiles).toHaveBeenCalledTimes(1);
+      expect(l7Layer.setData).toHaveBeenCalledWith(tiles[0], { parser: { ...parser, extent: bounds } });
+      expect(l7Source.tileset.reloadAll).toHaveBeenCalledTimes(1);
+    });
+
+    it('should await GeoJSON updates and share one request between native and L7 layers', async () => {
+      let resolveFeatures;
+      const features = { type: 'FeatureCollection', features: [] };
+      const bounds = [10, 20, 30, 40];
+      const nativeSource = { type: 'geojson', setData: jasmine.createSpy('nativeSetData') };
+      const l7Layer = {
+        setData: jasmine.createSpy('l7SetData'),
+        getSource: () => ({ parser: { type: 'geojson' } })
+      };
+      const util = createUtil();
+      util.isL7Layer.and.callFake((item) => item.id === 'l7');
+      util.getFeaturesByWebMap.and.returnValue(new Promise((resolve) => { resolveFeatures = resolve; }));
+      const instance = createManager({
+        map: { getSource: () => nativeSource, getLayer: () => ({ l7layer: l7Layer }) },
+        layers: [{ id: 'native', source: 's1' }, { id: 'l7', source: 's1' }],
+        sources: { s1: { type: 'geojson' } },
+        descriptors: { s1: { type: 'supermap-structured-data', dataId: '1' } },
+        util
+      });
+
+      const pending = instance.updateSource('s1', bounds);
+      expect(nativeSource.setData).not.toHaveBeenCalled();
+      resolveFeatures(features);
+      await pending;
+
+      expect(util.getFeaturesByWebMap).toHaveBeenCalledTimes(1);
+      expect(nativeSource.bounds).toEqual(bounds);
+      expect(nativeSource.setData).toHaveBeenCalledWith(features);
+      expect(l7Layer.setData).toHaveBeenCalledWith(features, { parser: { type: 'geojson', extent: bounds } });
+    });
+
+    it('should ignore unknown sources and destroyed managers', async () => {
+      const instance = createManager({ sources: { s1: { type: 'raster' } } });
+      const dispatch = spyOn(instance, '_dispatchRefresh');
+
+      await instance.updateSource('missing', [1, 2, 3, 4]);
+      instance.destroy();
+      await instance.updateSource('s1', [1, 2, 3, 4]);
+
+      expect(dispatch).not.toHaveBeenCalled();
+    });
+  });
+
   describe('start / stop / destroy', () => {
     it('should schedule one timer per target and clear them on stop', async () => {
       jasmine.clock().install();
