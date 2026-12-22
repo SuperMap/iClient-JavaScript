@@ -105,6 +105,24 @@ describe('WebMapBase getLayers', () => {
   });
 });
 
+describe('WebMapBase - MapStyle metadata defaults', () => {
+  let instance;
+
+  beforeEach(() => {
+    instance = createWebMapBaseInstance();
+    const MapHandler = createMapClassExtending();
+    instance._handler = new MapHandler();
+  });
+
+  it('should return empty popup infos from a generic MapBase handler', () => {
+    expect(instance.getPopupInfos()).toEqual([]);
+  });
+
+  it('should return empty legend infos from a generic MapBase handler', () => {
+    expect(instance.getLegendInfos()).toEqual([]);
+  });
+});
+
 describe('WebMapBase - Handler Methods', () => {
   let instance;
   let mockHandler;
