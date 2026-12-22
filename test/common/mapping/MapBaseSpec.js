@@ -9,6 +9,16 @@ describe('MapBase', () => {
     instance = new MapBase();
   });
   
+  describe('default metadata getters', () => {
+    it('should return an empty array when popup info is unsupported', () => {
+      expect(instance._getPopupInfos()).toEqual([]);
+    });
+
+    it('should return an empty array when legend info is unsupported', () => {
+      expect(instance._getLegendInfos()).toEqual([]);
+    });
+  });
+
   describe('setLegends', () => {
     it('should set _legendList with provided array', () => {
       const legends = [
