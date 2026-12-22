@@ -14,6 +14,13 @@ export function createMapClassExtending(SuperClass = class {}) {
       throw new Error('clean is not implemented');
     }
 
+    _getPopupInfos() {
+      return [];
+    }
+
+    _getLegendInfos() {
+      return [];
+    }
     getLayerCatalog() {
       return (this._sourceListModel && this._sourceListModel.getLayerCatalog()) || [];
     }
