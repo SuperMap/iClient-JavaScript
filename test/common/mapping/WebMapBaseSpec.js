@@ -1,4 +1,11 @@
 import { createMapClassExtending } from '../../../src/common/mapping/MapBase';
+import { createWebMapBaseExtending } from '../../../src/common/mapping/WebMapBase';
+import { Events } from '../../../src/common/commontypes';
+
+function createWebMapBaseInstance() {
+  const WebMapBase = createWebMapBaseExtending(Events, { mapRepo: {} });
+  return new WebMapBase('', { target: 'map' });
+}
 
 describe('WebMapBase - MapBase Methods', () => {
   let MapBase;
