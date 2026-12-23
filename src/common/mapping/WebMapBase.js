@@ -396,10 +396,11 @@ export function createWebMapBaseExtending(SuperClass, { mapRepo }) {
      * @version 11.2.1
      * @function WebMapBase.prototype.getLayers
      * @description 获取图层。
+     * @param {boolean} [removeExtral=true] Remove layer metadata.
      * @returns {Array} 图层。
      */
-    getLayers() {
-      return (this._handler && this._handler.getLayers()) || [];
+    getLayers(removeExtral = true) {
+      return (this._handler && this._handler.getLayers(removeExtral)) || [];
     }
 
     /**
