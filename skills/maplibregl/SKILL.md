@@ -145,4 +145,4 @@ API 或示例检索无依据时，明确标注未核实，不引用技能包外�
 
 ## 许可
 Copyright© 2000 SuperMap Software Co.Ltd. All rights reserved.
-许可：Apache-2.0，完整条款见 [LICENSE.txt](LICENSE.txt)。
+许可：Apache-2.0，完整条款见 [LICENSE.txt](./LICENSE.txt)。

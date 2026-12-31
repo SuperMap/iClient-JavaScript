@@ -136,4 +136,4 @@ skills/leaflet/
 
 ## 许可
 Copyright© 2000 SuperMap Software Co.Ltd. All rights reserved.
-许可：Apache-2.0，完整条款见 [LICENSE.txt](LICENSE.txt)。
+许可：Apache-2.0，完整条款见 [LICENSE.txt](./LICENSE.txt)。
