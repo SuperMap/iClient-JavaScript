@@ -16,7 +16,7 @@ window.proj4 = proj4;
  * @description 根据 SuperMap iServer 服务参数，创建地图与图层。目前仅支持 SuperMap iServer 地图服务，创建的图层为 ol.Tile。
  * @category BaseTypes Util
  * @version 11.0.1
- * @param {number} url - 服务地址，例如: http://{ip}:{port}/iserver/services/map-world/rest/maps/World。
+ * @param {string} url - 服务地址，例如: http://{ip}:{port}/iserver/services/map-world/rest/maps/World。
  * @param {Object} options - 参数。
  * @param {Object} [options.mapOptions] - 地图配置，参数设置参考 {@link https://openlayers.org/en/v6.15.1/apidoc/module-ol_Map-Map.html}。
  * @param {Object} [options.viewOptions] - 视图配置，参数设置参考 {@link https://openlayers.org/en/v6.15.1/apidoc/module-ol_View-View.html} ，未设置的情况下，默认使用 SuperMap iServer 服务参数进行设置。
@@ -26,7 +26,8 @@ window.proj4 = proj4;
  * @param {boolean} [options.withCredentials] - 请求是否携带凭据。默认情况下，仅同源请求包含凭据。
  * @param {boolean} [options.crossOrigin] - 是否允许跨域请求。
  * @param {Object} [options.headers] - 请求头。
- * @returns {Object} 实例对象，对象包括地图实例，图层实例，数据源实例。
+ * @returns {Promise<{ map: olMap, layer: Tile, source: TileSuperMapRest }>} 实例对象，对象包括地图实例，图层实例，数据源实例。
+ * @throws {Error} 服务未返回有效地图信息时抛出。
  * @usage
  * ```
  * // 浏览器
@@ -47,7 +48,7 @@ export async function initMap(url, options = {}) {
   const tilesets = await initMapService.getTilesets();
   const result = await initMapService.getMapInfo();
   if (!result || !result.result) {
-    return 'service is not work!';
+    throw new Error('service is not work!');
   }
   const mapObject = result.result;
   const { prjCoordSys, bounds, center, visibleScales, coordUnit, scale, dpi } = mapObject;

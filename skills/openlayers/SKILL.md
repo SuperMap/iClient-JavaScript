@@ -1,6 +1,6 @@
 ---
 name: 超图云GIS网络客户端（SuperMap iClient for OpenLayers）二次开发助手
-description: 超图云GIS网络客户端（SuperMap iClient JavaScript for OpenLayers）二次开发助手。当用户需要创建 OpenLayers 地图时使用，集成 9 类 SuperMap iClient JavaScript for OpenLayers 提供的 GIS 开发技能：iServer、iPortal、Online、可视化、标绘、客户端分析、控件、OGC、互联网地图。用 JSDoc API 与 OpenLayers examples SQLite 索引检索并生成代码，运行环境 Node.js 22.5.0+。
+description: 超图云GIS网络客户端（SuperMap iClient JavaScript for OpenLayers）二次开发助手。当用户需要创建 OpenLayers 地图时使用，集成 9 类 SuperMap iClient JavaScript for OpenLayers 提供的 GIS 开发技能：iServer、iPortal、Online、可视化、标绘、客户端分析、控件、OGC、互联网地图。用 JSDoc API 与 OpenLayers examples JSON 分片索引检索并生成代码，运行环境 Node.js 18.0+。
 license: Apache-2.0
 metadata:
   author: SuperMap
@@ -10,17 +10,17 @@ metadata:
 
 ## 概述
 
-本技能辅助开发者生成 SuperMap iClient for OpenLayers 的代码片段和完整 HTML 文件。采用 API 与 examples 两类 SQLite 知识索引，并结合高频模板：
+本技能辅助开发者生成 SuperMap iClient for OpenLayers 的代码片段和完整 HTML 文件。采用 API 与 examples 两类普通 JSON 分片知识库，并结合高频模板：
 
-- **SQLite FTS5 API 索引**：完整 JSDoc API 记录检索入口，优先按类、成员或关键词查询，只返回相关记录
-- **SQLite FTS5 examples 索引**：检索 OpenLayers examples、include helper 与第三方插件资源配置
+- **API JSON 分片索引**：完整 JSDoc API 记录检索入口，优先按类、成员或关键词查询，只返回相关记录
+- **examples JSON 分片索引**：检索 OpenLayers examples、include helper 与第三方插件资源配置
 - **modules/**：高频场景的预构建模板，提供 OpenLayers 语义下的参数说明、结果示例与可运行代码
 
 行为规则（CDN 约束、API 选择、错误预防等）见 `prompts/system-prompt.md`。
 
 ## API 检索
 
-需要 Node.js 22.5.0 或更高版本（使用内置 SQLite，无需安装 npm 依赖）：
+需要 Node.js 18.0+（无需外部数据库依赖）：
 
 ```bash
 node scripts/query-api.mjs search "缓冲区分析"
@@ -35,9 +35,9 @@ node scripts/query-examples.mjs search "VectorTileSuperMapRest"
 node scripts/query-examples.mjs get examples/openlayers/01_mapQueryBySQL.html
 ```
 
-完整 HTML 原文以 gzip 存储在 `assets/iclient-openlayers-examples.sqlite`，命中后按需解压；不要把整个 examples 目录直接读入上下文。
+内容以 JSON 字符串存储在 `assets/examples-*.json`；`examples-index.json` 保存文件到分片的映射和 helper 解析出的 `pluginResources`，`examples-search-index.json` 保存轻量搜索过滤器。按路径查询读取目标分片；关键词搜索先筛候选文件，再按需读取候选分片。
 
-完整 API JSON 大且不适合作为上下文直接读取；按类名/成员名查询，必要时缩小 `--limit`。
+`api-index.json` 只保存源文件到分片的轻量映射；`api-search-index.json` 保存标识符到源文件的精确映射和轻量搜索过滤器，不包含 API 正文。类名/成员名查询使用精确映射，关键词搜索先筛候选源文件，再按需读取对应分片。
 
 ## 目录结构
 
@@ -45,11 +45,15 @@ node scripts/query-examples.mjs get examples/openlayers/01_mapQueryBySQL.html
 skills/openlayers/
 ├── SKILL.md
 ├── assets/
-│   ├── iclient-openlayers.sqlite       # SQLite FTS5 API 索引（已构建）
-│   └── iclient-openlayers-examples.sqlite # SQLite FTS5 examples 与插件索引
+│   ├── api-index.json               # API 源文件到分片的轻量索引
+│   ├── api-search-index.json        # API 标识符映射与轻量搜索过滤器
+│   ├── api-001.json ...             # 紧凑 API JSON 分片
+│   ├── examples-index.json          # examples 文件映射与插件资源
+│   ├── examples-search-index.json   # examples 轻量搜索过滤器
+│   └── examples-001.json ...        # HTML 与 include helper JSON 字符串分片
 ├── metadata/
-│   └── openlayers/
-│       └── index.d.ts                 # OpenLayers 10.5.0 类型声明入口及相对模块声明
+│   ├── index.d.ts                     # OpenLayers 10.5.0 合并类型声明
+│   └── ol.d.ts                        # OpenLayers dist bundle 的原始导出映射
 ├── modules/
 │   ├── core/                         # init-map.md, empty-map.md
 │   ├── mapping/                      # add-geojson.md, vector-tile.md, WMTS.md, WMS.md
@@ -57,12 +61,12 @@ skills/openlayers/
 ├── prompts/                          # system-prompt.md, fallback-questions.md
 ├── rules/                            # intent-mapping.json, url-patterns.json, param-defaults.json,
 │                                     # coordinate-system.md, error-handling.md
-├── scripts/                          # API/examples 检索 CLI 和 SQLite 运行时辅助模块
+├── scripts/                          # API/examples 检索 CLI 和 JSON 分片检索辅助模块
 └── templates/
     └── index.html                    # 直接引入 OpenLayers 与 iClient CDN 的最小 HTML 模板
 ```
 
-`metadata/openlayers/index.d.ts` 来自 `ol@10.5.0`，并包含其相对模块声明；声明中的第三方类型依赖应由使用该版本 OpenLayers 的项目提供。该声明只覆盖 OpenLayers 原生 API，不能代替 iClient 的 SQLite API 索引。
+`metadata/index.d.ts`，来自 `ol@10.5.0`， 提供合并后的 OpenLayers 类型定义，`metadata/ol.d.ts` 保留 `ol.Map` 等公开命名映射，可用于查阅原生 OpenLayers API。合并时可能为重名内部符号添加后缀。
 
 ## 工作流
 
@@ -73,7 +77,11 @@ skills/openlayers/
   ↓
 检索 iClient OpenLayers API（scripts/query-api.mjs）
   ↓
-检索对应 modules/ 与 examples/openlayers/，检查坐标系、URL 和参数默认值
+检索对应 `modules/` 的模板与实现流程
+  ↓
+用 examples 查询 CLI（`scripts/query-examples.mjs`）核实实际调用
+  ↓
+按 `rules/` 检查投影、URL、错误处理和参数默认值
   ↓
 参数缺失 → 按 prompts/fallback-questions.md 补问
   ↓
@@ -84,15 +92,15 @@ skills/openlayers/
 
 | 场景 | 来源 | 说明 |
 |------|------|------|
-| 类名、方法名、参数和返回值 | SQLite FTS5 查询 CLI | iClient OpenLayers API 权威来源 |
-| examples 原文、include 标记和插件资源 | `assets/iclient-openlayers-examples.sqlite` | 从 examples 与 include helper 构建 |
-| OpenLayers 原生 API 类型 | `metadata/openlayers/index.d.ts` | 原生 `ol.*` 类型；不含 `ol.supermap` 扩展 |
+| 类名、方法名、参数和返回值 | API JSON 分片查询 CLI | iClient OpenLayers API 权威来源 |
+| examples 原文、include 标记和插件资源 | `assets/examples-index.json`、`assets/examples-*.json` | 索引保存文件映射和插件资源，分片保存原始文本 |
+| OpenLayers 原生 API 类型 | `metadata/ol.d.ts`、`metadata/index.d.ts` | 先用 `ol.d.ts` 确认公开命名，再用 `index.d.ts` 查详细类型；不含 `ol.supermap` 扩展 |
 | 高频工作流 | `modules/` | 组合多个 API 的任务模板，不作为完整 API 索引 |
 | 跨 API 约束 | `rules/` | 意图路由、坐标、URL 和错误处理，不重复 JSDoc 定义 |
 | CDN、API 选择和响应规范 | `prompts/system-prompt.md` | 生成行为约束 |
 | HTML 骨架 | `templates/index.html` | 按固定顺序直接加载 OpenLayers 与 iClient CDN 资源 |
 
-精确类名、成员、参数类型和返回结构以 SQLite API 索引为准；examples SQLite 提供原始实现证据。现有 modules 只保留 core、mapping、utils 中的高频工作流与平台适配；服务调用按需检索 API 与 examples SQLite。不维护独立 few-shot 副本。
+精确类名、成员、参数类型和返回结构以 API JSON 分片索引为准；examples JSON 分片提供范例。现有 modules 只保留 core、mapping、utils 中的高频工作流与平台适配；服务调用按需检索 API 与 examples JSON 分片。
 
 ## 工作时必须遵守的 OpenLayers 规则
 
@@ -122,7 +130,7 @@ skills/openlayers/
 ### 开发原则
 
 - **API 索引优先**：模块未覆盖的接口用 `node scripts/query-api.mjs get <ClassName> --member <method>` 查证。
-- **OpenLayers 类型辅助**：原生方法查 `metadata/openlayers/index.d.ts`；iClient 扩展仍以 SQLite API 记录为准。
+- **OpenLayers 类型辅助**：先用 `metadata/ol.d.ts` 确认公开 API 名，再查 `metadata/index.d.ts` 的类型定义；
 - **只描述 OpenLayers 支持的行为**：不要生成 Leaflet `L.*`、`.addTo(map)`、MapboxGL `addSource` / `addLayer` 或未经确认的服务参数。
 - **错误显式处理**：异步服务调用应为 Promise 增加 `.catch()` 或使用 `try/catch`，不要吞掉请求错误。
 - **CDN 固定版本**：OpenLayers 核心固定为 `10.5.0`；HTML 显式引入 OpenLayers 与配套 iClient CSS/JS，先加载 OpenLayers 核心再加载 iClient，不使用 include helper。

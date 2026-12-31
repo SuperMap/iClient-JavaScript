@@ -2,7 +2,7 @@
   "MAP_OPERATIONS": {
     "description": "OpenLayers map/view interaction, layer visibility and events",
     "module": null,
-    "note": "Use native OpenLayers API and metadata/openlayers declarations; for example map.getView().setCenter/setZoom/fit, map.addLayer/removeLayer, layer.setVisible and map.on",
+    "note": "Use native OpenLayers API and metadata/ol.d.ts (public names) plus metadata/index.d.ts (types) declarations; for example map.getView().setCenter/setZoom/fit, map.addLayer/removeLayer, layer.setVisible and map.on",
     "keywords": ["定位", "缩放", "地图事件", "图层显隐", "setCenter", "setZoom", "fit", "setVisible", "singleclick", "map.on", "view"]
   },
   "LOAD_MAP": {

@@ -324,20 +324,20 @@ WMTS 与 WMS 的路径段不同，且使用不同的图层类：
 
 ---
 
-## 校验规则（优先级: SQLite FTS5 API 索引 + url-patterns.json + modules）
+## 校验规则（优先级: API JSON 分片索引 + url-patterns.json + modules）
 
 ### 校验优先级
 
 | 校验内容 | 数据来源 | 说明 |
 |---------|---------|-----|
-| 类名/方法名 | SQLite FTS5 API 检索 CLI | 从 API 索引按类名/成员名查询 |
-| 参数名 | SQLite FTS5 API 检索 CLI | 查询匹配 API 记录中的参数定义 |
+| 类名/方法名 | API JSON 分片检索 CLI | 从 API 索引按类名/成员名查询 |
+| 参数名 | API JSON 分片检索 CLI | 查询匹配 API 记录中的参数定义 |
 | URL 路径格式 | `rules/url-patterns.json` | **不是** JSDoc（JSDoc 只有 string 类型） |
 | 参数具体值 | `modules/*.md` | 结合业务场景 |
 
 ### 1. 类名/方法名校验
 
-**数据来源**：SQLite FTS5 API 检索 CLI
+**数据来源**：API JSON 分片检索 CLI
 
 ```
 校验方法: `node scripts/query-api.mjs get <类名>`，需要时指定 `--member <成员名>`
@@ -368,7 +368,7 @@ JSDoc JSON 中 URL 参数类型是 `string`，无法区分具体路径格式。
 
 ### 3. 参数值校验
 
-**数据来源**：`modules/*.md` + SQLite FTS5 API 检索 CLI
+**数据来源**：`modules/*.md` + API JSON 分片检索 CLI
 
 ```
 JSDoc 参数类型 (string, Object) → modules 中的具体业务值

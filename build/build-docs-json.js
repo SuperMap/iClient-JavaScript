@@ -5,7 +5,7 @@ const path = require('path');
 const docsDir = path.join(__dirname, '..', 'docs-json');
 const projectRoot = path.resolve(__dirname, '..');
 
-const platforms = ['mapboxgl', 'leaflet', 'openlayers', 'maplibregl', 'classic'];
+const platforms = ['mapboxgl', 'leaflet', 'openlayers', 'maplibregl'];
 const excludedFiles = ['UGCWasmAll.json', 'CartoCSS.json'];
 
 const jsdocScript = path.join(__dirname, '..', 'node_modules', 'jsdoc', 'jsdoc.js');
@@ -170,7 +170,10 @@ function buildJson(platform) {
 }
 
 function buildAllDocs() {
-    platforms.forEach(platform => buildJson(platform));
+    const failed = platforms.filter(platform => !buildJson(platform));
+    if (failed.length > 0) {
+        throw new Error(`Failed to generate JSON docs for: ${failed.join(', ')}.`);
+    }
 }
 
 if (require.main === module) {

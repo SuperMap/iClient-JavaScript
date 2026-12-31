@@ -1,6 +1,6 @@
 ---
 name: 超图云GIS网络客户端（SuperMap iClient for MapboxGL）二次开发助手
-description: 超图云GIS网络客户端（SuperMap iClient JavaScript for MapboxGL）二次开发助手。当用户需要创建 MapboxGL 地图时使用，集成 7 类 GIS 开发能力：iServer、iPortal、客户端分析、可视化、控件、多坐标系、GTC；支持自然语言转 SQLite 检索命令执行，运行环境 Node.js 22.5.0+。
+description: 超图云GIS网络客户端（SuperMap iClient JavaScript for MapboxGL）二次开发助手。当用户需要创建 MapboxGL 地图时使用，集成 7 类 GIS 开发能力：iServer、iPortal、客户端分析、可视化、控件、多坐标系、GTC；支持通过 CLI 查询普通 JSON 分片，运行环境 Node.js 18.0+。
 license: Apache-2.0
 metadata:
   author: SuperMap
@@ -10,17 +10,17 @@ metadata:
 
 ## 概述
 
-本技能辅助开发者生成 SuperMap iClient for MapboxGL 的代码片段和完整 HTML 文件。采用 API 与 examples 两类 SQLite 知识索引，并结合高频模板：
+本技能辅助开发者生成 SuperMap iClient for MapboxGL 的代码片段和完整 HTML 文件。采用 API 与 examples 两类普通 JSON 分片知识库，并结合高频模板：
 
-- **SQLite FTS5 API 索引**：完整 JSDoc API 记录检索入口，优先按类、成员或关键词查询，只返回相关记录
-- **SQLite FTS5 examples 索引**：检索 MapboxGL examples、include helper 与第三方插件资源配置
+- **API JSON 分片索引**：完整 JSDoc API 记录检索入口，优先按类、成员或关键词查询，只返回相关记录
+- **examples JSON 分片索引**：检索 MapboxGL examples、include helper 与第三方插件资源配置
 - **modules/**：高频场景的预构建模板，提供 MapboxGL 语义下的参数说明、结果示例与可运行代码
 
 行为规则（CDN 约束、API 选择、错误预防等）见 `prompts/system-prompt.md`。
 
 ## API 检索
 
-API 索引查询需要 Node.js 22.5.0 或更高版本（使用内置 SQLite，无需安装 npm 依赖）：
+API 索引查询需要 Node.js 18.0+（无需外部数据库依赖）：
 
 ```bash
 node scripts/query-api.mjs search "热力图专题图"
@@ -35,9 +35,9 @@ node scripts/query-examples.mjs search "mapv MapVLayer"
 node scripts/query-examples.mjs get examples/mapboxgl/mapvQianxi.html
 ```
 
-完整 examples HTML 与对应 include helper 原文以 gzip 存储在 `assets/iclient-mapboxgl-examples.sqlite`，查询命中后按需解压；不要把整个 examples 目录直接读入上下文。
+内容以 JSON 字符串存储在 `assets/examples-*.json`；`examples-index.json` 保存文件到分片的映射和 helper 解析出的 `pluginResources`，`examples-search-index.json` 保存轻量搜索过滤器。按路径查询读取目标分片；关键词搜索先筛候选文件，再按需读取候选分片。
 
-完整 API JSON 大且不适合作为上下文直接读取；按类名/成员名查询，必要时缩小 `--limit`。
+`api-index.json` 只保存源文件到分片的轻量映射；`api-search-index.json` 保存标识符到源文件的精确映射和轻量搜索过滤器，不包含 API 正文。类名/成员名查询使用精确映射，关键词搜索先筛候选源文件，再按需读取对应分片。
 
 ## 目录结构
 
@@ -45,8 +45,12 @@ node scripts/query-examples.mjs get examples/mapboxgl/mapvQianxi.html
 skills/mapboxgl/
 ├── SKILL.md
 ├── assets/
-│   ├── iclient-mapboxgl.sqlite          # SQLite FTS5 API 索引（已构建）
-│   └── iclient-mapboxgl-examples.sqlite # SQLite FTS5 examples 与插件索引
+│   ├── api-index.json               # API 源文件到分片的轻量索引
+│   ├── api-search-index.json        # API 标识符映射与轻量搜索过滤器
+│   ├── api-001.json ...             # 紧凑 API JSON 分片
+│   ├── examples-index.json          # examples 文件映射与插件资源
+│   ├── examples-search-index.json   # examples 轻量搜索过滤器
+│   └── examples-001.json ...        # HTML 与 include helper JSON 字符串分片
 ├── metadata/
 │   └── mapbox-gl-enhance/
 │       ├── index.d.ts               # Mapbox GL JS 1.12 类型声明（@types/mapbox-gl 1.12）
@@ -58,12 +62,12 @@ skills/mapboxgl/
 ├── prompts/                         # system-prompt.md, fallback-questions.md
 ├── rules/                           # intent-mapping.json, url-patterns.json, param-defaults.json,
 │                                    # coordinate-system.md, error-handling.md
-├── scripts/                         # API/examples 检索 CLI 和 SQLite 运行时辅助模块
+├── scripts/                         # API/examples 检索 CLI 和 JSON 分片检索辅助模块
 └── templates/
     └── index.html                   # 最小 MapboxGL HTML 模板
 ```
 
-`metadata/mapbox-gl-enhance/index.d.ts` 是 Mapbox GL JS 1.12 的类型声明，`style-spec.json` 是 Mapbox GL 样式规范 v8 定义。两者只覆盖 Mapbox GL 原生 API、enhance 扩展与样式字段，不能代替 iClient 的 SQLite API 索引；不要整份读入上下文，应按需定向检索。
+`metadata/mapbox-gl-enhance/index.d.ts` 是 Mapbox GL JS 1.12 的类型声明，`style-spec.json` 是 Mapbox GL 样式规范 v8 定义。两者只覆盖 Mapbox GL 原生 API、enhance 扩展与样式字段，不能代替 iClient 的 API JSON 分片索引；不要整份读入上下文，应按需定向检索。
 
 ## 工作流
 
@@ -74,7 +78,11 @@ skills/mapboxgl/
   ↓
 检索 iClient API（scripts/query-api.mjs）
   ↓
-检索对应 modules/ 与 examples/mapboxgl/，检查坐标系、URL 和参数默认值
+检索对应 `modules/` 的模板与实现流程
+  ↓
+用 examples 查询 CLI（`scripts/query-examples.mjs`）核实实际调用
+  ↓
+按 `rules/` 检查坐标系、URL 和参数默认值
   ↓
 参数缺失 → 按 prompts/fallback-questions.md 补问
   ↓
@@ -85,15 +93,15 @@ skills/mapboxgl/
 
 | 场景 | 来源 | 说明 |
 |------|------|------|
-| 类名、方法名、参数和返回值 | SQLite FTS5 查询 CLI | iClient MapboxGL API 权威来源 |
-| examples 原文、include 标记和插件资源 | `assets/iclient-mapboxgl-examples.sqlite` | 从 examples 与 include helper 构建 |
+| 类名、方法名、参数和返回值 | API JSON 分片查询 CLI | iClient MapboxGL API 权威来源 |
+| examples 原文、include 标记和插件资源 | `assets/examples-index.json`、`assets/examples-*.json` | 索引保存文件映射和插件资源，分片保存原始文本 |
 | Mapbox GL 原生与 enhance 类型、样式字段 | `metadata/mapbox-gl-enhance/` | 原生 `mapboxgl.*` 与本平台 enhance 扩展；不含 iClient 业务 API |
 | 高频工作流 | `modules/` | 组合多个 API 的任务模板，不作为完整 API 索引 |
 | 跨 API 约束 | `rules/` | 意图路由、坐标、URL 和错误处理，不重复 JSDoc 定义 |
 | CDN、API 选择和响应规范 | `prompts/system-prompt.md` | 生成行为约束 |
 | HTML 骨架 | `templates/index.html` | 固定 Mapbox GL JS 1.13.2 + enhance 1.12.1-13 的完整最小模板 |
 
-精确类名、成员、参数类型和返回结构以 SQLite API 索引为准；examples SQLite 提供原始实现证据。现有 modules 只保留 core、mapping、utils 中的高频工作流与平台适配；服务调用按需检索 API 与 examples SQLite。不维护独立 few-shot 副本。
+精确类名、成员、参数类型和返回结构以 API JSON 分片索引为准；examples JSON 分片提供范例。现有 modules 只保留 core、mapping、utils 中的高频工作流与平台适配；服务调用按需检索 API 与 examples JSON 分片。
 
 ## 工作时必须遵守的 MapboxGL 规则
 
@@ -124,7 +132,7 @@ skills/mapboxgl/
 ### 开发原则
 
 - **API 索引优先**：模块未覆盖的接口用 `node scripts/query-api.mjs get <ClassName> --member <method>` 查证。
-- **类型与样式规范辅助**：原生 API、enhance 扩展和样式字段查 `metadata/mapbox-gl-enhance/`；iClient 业务 API 仍以 SQLite API 记录为准。
+- **类型与样式规范辅助**：原生 API、enhance 扩展和样式字段查 `metadata/mapbox-gl-enhance/`；iClient 业务 API 仍以 API JSON 分片记录为准。
 - **只描述 MapboxGL 支持的行为**：不要生成 `L.*`、`maplibregl.*` 调用或 Leaflet / MapLibreGL 专用参数。
 - **默认输出完整 HTML**：脚本、样式表、样式对象和 DOM 元素都必须存在，不得保留「在此处添加代码」类占位注释；用户专属 URL、数据集名称和凭据必须明确标出。
 - **错误显式处理**：异步服务调用应为 Promise 增加 `.catch()` 或使用 `try/catch`，不要吞掉请求错误。

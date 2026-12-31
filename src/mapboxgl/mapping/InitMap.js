@@ -11,7 +11,7 @@ import proj4 from 'proj4';
  * @description 根据 SuperMap iServer 服务参数，创建地图与图层。目前仅支持SuperMap iServer 地图服务。
  * @category BaseTypes Util
  * @version 11.1.1
- * @param {number} url - rest 地图服务地址。例如: http://{ip}:{port}/iserver/services/map-world/rest/maps/World。
+ * @param {string} url - rest 地图服务地址。例如: http://{ip}:{port}/iserver/services/map-world/rest/maps/World。
  * @param {Object} options - 参数。
  * @param {Object} [options.type] - 地图类型。可选值 'raster' | 'vector-tile'。默认 'raster'。
  * @param {Object} [options.mapOptions] - 地图配置，参数设置参考 {@link https://docs.mapbox.com/mapbox-gl-js/api/map/}。
@@ -29,7 +29,7 @@ import proj4 from 'proj4';
  * @param {boolean} [options.withCredentials] - 请求是否携带凭据。默认情况下，仅同源请求包含凭据。
  * @param {boolean} [options.crossOrigin] - 是否允许跨域请求。
  * @param {Object} [options.headers] - 请求头。
- * @returns {Object} 实例对象。对象包括地图实例。
+ * @returns {Promise<{ map: mapboxgl.Map }>} 实例对象。对象包括地图实例。
  * @usage
  * ```
  * // 浏览器

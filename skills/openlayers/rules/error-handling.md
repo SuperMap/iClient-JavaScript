@@ -212,14 +212,14 @@ WMS:  https://iserver.supermap.io/iserver/services/map-china/wms111/China
 - `initMap` 完成后再操作 `{ map, source, layer }`；错误需显式处理。
 - 手动创建地图时必须提供有效 `target`、`view` 和有尺寸的容器；图层需以 OpenLayers layer 添加到地图。
 
-## 校验规则（优先级: SQLite FTS5 API 索引 + url-patterns.json + modules）
+## 校验规则（优先级: API JSON 分片索引 + url-patterns.json + modules）
 
 ### 校验优先级
 
 | 校验内容 | 数据来源 | 说明 |
 |---------|---------|-----|
-| 类名/方法名 | SQLite FTS5 API 检索 CLI | 按类名、成员名查询，不猜测 iClient API |
-| 参数名 | SQLite FTS5 API 检索 CLI | 核对参数类与方法定义 |
+| 类名/方法名 | API JSON 分片检索 CLI | 按类名、成员名查询，不猜测 iClient API |
+| 参数名 | API JSON 分片检索 CLI | 核对参数类与方法定义 |
 | URL 路径格式 | `rules/url-patterns.json` | 区分 REST Map、REST Data、空间分析、WMS 和 WMTS |
 | 投影、矩阵和参数值 | Capabilities、`modules/*.md` | 以服务声明和模块示例为准 |
 
@@ -266,6 +266,6 @@ WMTS:            .../wmts100
 
 ### 5. 规则推断
 
-- 先查本文件、`url-patterns.json` 和适用的通用 module；服务 API 以 API SQLite 索引与 OpenLayers examples SQLite 为准。
+- 先查本文件、`url-patterns.json` 和适用的通用 module；服务 API 以 API JSON 分片索引与 OpenLayers examples JSON 分片为准。
 - Leaflet 与 MapboxGL 的代码只能作为需求背景，不能机械替换为 OpenLayers。
 - 无法由代码、API 记录或服务文档验证时，明确标注待确认项，不补造默认值。

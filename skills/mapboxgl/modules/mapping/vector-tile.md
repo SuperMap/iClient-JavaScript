@@ -204,7 +204,7 @@ initRestDataMap();
 
 ### 完整工具方法参考
 
-详见 [rest-data-vector.md](./rest-data-vector.md)
+详见 [rest-data-vector.md](../utils/rest-data-vector.md)
 
 ## 关键要点
 
